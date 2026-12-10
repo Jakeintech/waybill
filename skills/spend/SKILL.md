@@ -35,6 +35,7 @@ shown, never hidden).
 | Where did tokens go (by story/epic/model/week)? | `"${CLAUDE_PLUGIN_ROOT}/bin/waybill" query spend [--from <date>] [--to <date>]` |
 | What did `<KEY>` cost? | `"${CLAUDE_PLUGIN_ROOT}/bin/waybill" query story <KEY>` |
 | How's my burn / pacing? | `"${CLAUDE_PLUGIN_ROOT}/bin/waybill" pace` |
+| Which repo (or product) did the tokens go to? | `query spend` → `.data.by_repo`: tokens, cost, sessions per repo. A recorded fact read off each turn, so it answers even when every account reads `unattributed`; turns with no repo appear as `repo: null`, never dropped |
 | What's my open spend? | `query spend` → `.data.open_spend` |
 | Attribution health? | `query spend` → `.data.attribution_health` |
 | Overall ledger health? | `"${CLAUDE_PLUGIN_ROOT}/bin/waybill" status` |

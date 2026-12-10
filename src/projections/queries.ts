@@ -102,6 +102,19 @@ export interface SpendData {
    * of its tokens (events metered before a rate existed, or no rate). */
   by_model: Array<{ model: string; tokens: number; cost_usd: number | null; unpriced_tokens: number }>;
   by_week: Array<{ week: string; tokens: number }>;
+  /** Where the tokens were spent: the repo recorded on each turn (per turn
+   * since rules v3). A recorded fact, independent of attribution, so it is
+   * populated even when every account reads `unattributed`. Turns with no
+   * repo are reported under `repo: null`, never dropped: rows sum to
+   * `total_tokens`. `sessions` counts root sessions (a session and its
+   * subagents are one). */
+  by_repo: Array<{
+    repo: string | null;
+    tokens: number;
+    cost_usd: number | null;
+    unpriced_tokens: number;
+    sessions: number;
+  }>;
   total_tokens: number;
   unattributed_tokens: number;
   unattributed_pct: number;
@@ -163,6 +176,10 @@ export function spendData(
   const accounts = new Map<string, AccountSpend>();
   const models = new Map<string, { tokens: number; cost: number; priced: boolean; unpriced: number }>();
   const weeks = new Map<string, number>();
+  const repos = new Map<
+    string,
+    { repo: string | null; tokens: number; cost: number; priced: boolean; unpriced: number; sessions: Set<string> }
+  >();
   const accountSessions = new Map<string, Set<string>>();
   let total = 0;
   let pricedTokens = 0;
@@ -230,6 +247,22 @@ export function spendData(
     }
     models.set(u.model, m);
     weeks.set(isoWeek(u.ts), (weeks.get(isoWeek(u.ts)) ?? 0) + t);
+
+    // Repo is read straight off the event. "\0" cannot occur in an
+    // org/name, so the no-repo bucket can never collide with a real one.
+    const repoKey = u.repo ?? "\0";
+    const r = repos.get(repoKey) ?? {
+      repo: u.repo, tokens: 0, cost: 0, priced: false, unpriced: 0, sessions: new Set<string>(),
+    };
+    r.tokens += t;
+    if (u.cost_usd) {
+      r.cost = Math.round((r.cost + u.cost_usd.value) * 10000) / 10000;
+      r.priced = true;
+    } else {
+      r.unpriced += t;
+    }
+    r.sessions.add(rootSessionId(u.session_id));
+    repos.set(repoKey, r);
   }
 
   for (const [account, acc] of accounts) {
@@ -262,6 +295,19 @@ export function spendData(
       .map(([model, m]) => ({ model, tokens: m.tokens, cost_usd: m.priced ? m.cost : null, unpriced_tokens: m.unpriced }))
       .sort((a, b) => b.tokens - a.tokens || (a.model < b.model ? -1 : 1)),
     by_week: [...weeks.entries()].map(([week, tokens]) => ({ week, tokens })).sort((a, b) => (a.week < b.week ? -1 : 1)),
+    by_repo: [...repos.values()]
+      .map((r) => ({
+        repo: r.repo,
+        tokens: r.tokens,
+        cost_usd: r.priced ? r.cost : null,
+        unpriced_tokens: r.unpriced,
+        sessions: r.sessions.size,
+      }))
+      // Largest first; ties by name, with the no-repo row last.
+      .sort((a, b) =>
+        b.tokens - a.tokens ||
+        (a.repo === null ? 1 : b.repo === null ? -1 : a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0),
+      ),
     total_tokens: total,
     unattributed_tokens: unattributed,
     unattributed_pct: total > 0 ? Math.round((unattributed / total) * 1000) / 10 : 0,

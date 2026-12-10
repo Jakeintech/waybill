@@ -2146,6 +2146,7 @@ function spendData(usageEvents, exceptionEvents, ledgerEvents, config, window) {
   const accounts = /* @__PURE__ */ new Map();
   const models = /* @__PURE__ */ new Map();
   const weeks = /* @__PURE__ */ new Map();
+  const repos = /* @__PURE__ */ new Map();
   const accountSessions = /* @__PURE__ */ new Map();
   let total = 0;
   let pricedTokens = 0;
@@ -2207,6 +2208,24 @@ function spendData(usageEvents, exceptionEvents, ledgerEvents, config, window) {
     }
     models.set(u.model, m);
     weeks.set(isoWeek(u.ts), (weeks.get(isoWeek(u.ts)) ?? 0) + t);
+    const repoKey = u.repo ?? "\0";
+    const r = repos.get(repoKey) ?? {
+      repo: u.repo,
+      tokens: 0,
+      cost: 0,
+      priced: false,
+      unpriced: 0,
+      sessions: /* @__PURE__ */ new Set()
+    };
+    r.tokens += t;
+    if (u.cost_usd) {
+      r.cost = Math.round((r.cost + u.cost_usd.value) * 1e4) / 1e4;
+      r.priced = true;
+    } else {
+      r.unpriced += t;
+    }
+    r.sessions.add(rootSessionId(u.session_id));
+    repos.set(repoKey, r);
   }
   for (const [account, acc] of accounts) {
     acc.sessions = accountSessions.get(account)?.size ?? 0;
@@ -2226,6 +2245,15 @@ function spendData(usageEvents, exceptionEvents, ledgerEvents, config, window) {
     ),
     by_model: [...models.entries()].map(([model, m]) => ({ model, tokens: m.tokens, cost_usd: m.priced ? m.cost : null, unpriced_tokens: m.unpriced })).sort((a, b) => b.tokens - a.tokens || (a.model < b.model ? -1 : 1)),
     by_week: [...weeks.entries()].map(([week, tokens]) => ({ week, tokens })).sort((a, b) => a.week < b.week ? -1 : 1),
+    by_repo: [...repos.values()].map((r) => ({
+      repo: r.repo,
+      tokens: r.tokens,
+      cost_usd: r.priced ? r.cost : null,
+      unpriced_tokens: r.unpriced,
+      sessions: r.sessions.size
+    })).sort(
+      (a, b) => b.tokens - a.tokens || (a.repo === null ? 1 : b.repo === null ? -1 : a.repo < b.repo ? -1 : a.repo > b.repo ? 1 : 0)
+    ),
     total_tokens: total,
     unattributed_tokens: unattributed,
     unattributed_pct: total > 0 ? Math.round(unattributed / total * 1e3) / 10 : 0,

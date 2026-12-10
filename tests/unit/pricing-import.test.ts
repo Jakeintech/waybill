@@ -152,3 +152,38 @@ test("waybill init: GITHUB_MCP_PAT guidance appears only when unset; summary lis
     rmSync(home2, { recursive: true, force: true });
   }
 });
+
+test("pricing bundle: Claude 5.5 family and Fable 5.1/5.2 carry the published rates", () => {
+  const bundle = loadPricingBundle();
+  const rate = (id: string) => bundle.models[id];
+  // https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-10.
+  assert.deepEqual(rate("claude-fable-5-2"), {
+    input_per_mtok: 8, output_per_mtok: 40, cache_read_per_mtok: 0.2,
+    cache_write_5m_per_mtok: 10, cache_write_1h_per_mtok: 16,
+  });
+  assert.deepEqual(rate("claude-fable-5-1"), {
+    input_per_mtok: 10, output_per_mtok: 50, cache_read_per_mtok: 0.25,
+    cache_write_5m_per_mtok: 12.5, cache_write_1h_per_mtok: 20,
+  });
+  assert.deepEqual(rate("claude-opus-5-5"), {
+    input_per_mtok: 4, output_per_mtok: 20, cache_read_per_mtok: 0.2,
+    cache_write_5m_per_mtok: 5, cache_write_1h_per_mtok: 8,
+  });
+  assert.deepEqual(rate("claude-sonnet-5-5"), {
+    input_per_mtok: 2, output_per_mtok: 10, cache_read_per_mtok: 0.1,
+    cache_write_5m_per_mtok: 2.5, cache_write_1h_per_mtok: 4,
+  });
+  // Family aliases follow the newest member.
+  assert.equal(resolveBundledModel(bundle, "claude-fable"), "claude-fable-5-2");
+  assert.equal(resolveBundledModel(bundle, "claude-opus"), "claude-opus-5-5");
+  assert.equal(resolveBundledModel(bundle, "claude-sonnet"), "claude-sonnet-5-5");
+});
+
+test("pricing bundle: Haiku 5.5 is deliberately not bundled (priced by prompt length)", () => {
+  // One flat rate per model cannot represent its over-100k-token tier.
+  // Bundling the lower tier would understate cost without saying so, so it
+  // stays tokens-only until tiered rates are modelled.
+  const bundle = loadPricingBundle();
+  assert.equal(resolveBundledModel(bundle, "claude-haiku-5-5"), null);
+  assert.equal(resolveBundledModel(bundle, "claude-haiku"), "claude-haiku-4-5-20251001");
+});
