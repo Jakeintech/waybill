@@ -5,7 +5,11 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-10
+
+Spend by repo, and bundled rates for the Claude 5.5 family. Minor:
+additive query output and new pricing-bundle entries; no ledger schema
+change and no re-meter.
 
 ### Added
 - **Spend by repo** (closes #36): `query spend` returns `by_repo`, the
@@ -925,7 +929,9 @@ metering/attribution path.
   `forecast`, SessionEnd capture hook, bundled `.mcp.json`, marketplace
   manifest.
 
-[Unreleased]: https://github.com/Jakeintech/waybill/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/Jakeintech/waybill/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Jakeintech/waybill/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/Jakeintech/waybill/compare/v2.1.1...v2.2.0
 [1.6.0]: https://github.com/Jakeintech/waybill/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/Jakeintech/waybill/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Jakeintech/waybill/compare/v1.3.0...v1.4.0

@@ -10,7 +10,7 @@ description: >
   Also use it at a natural stopping point after shipping something in a
   session, by offering (once, briefly) to log it.
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Log Work

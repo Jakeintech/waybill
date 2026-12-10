@@ -54,6 +54,13 @@ proposed scope. Nothing here is promised — the issues are the queue.
   [#25](https://github.com/Jakeintech/waybill/issues/25) multi-agent
   ingestion umbrella.
 
+## Shipped — 2.3.0 (2026-12)
+
+Spend by repo (`query spend` returns `by_repo`, a recorded fact that
+works even when every account reads unattributed; closes #36) and
+bundled rates for the Claude Fable 5.1 and 5.2, Opus 5.5 and Sonnet 5.5
+models. Haiku 5.5 stays tokens-only until tiered rates are modelled.
+
 ## Shipped — 2.2.0 (2026-08)
 
 Multi-repo attribution completed (per-turn, rules v3 — closes the E-14
