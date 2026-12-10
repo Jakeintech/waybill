@@ -5,6 +5,36 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [Unreleased]
+
+### Added
+- **Spend by repo** (closes #36): `query spend` returns `by_repo`, the
+  tokens, cost, unpriced tokens and root-session count for each repo
+  recorded on the metered turns. It is a recorded fact, not an
+  attribution: it does not pass through the resolver ladder, carries no
+  confidence, and is populated even when every account reads
+  `unattributed`. Turns with no repo are reported under `repo: null` and
+  never dropped, so the rows sum to `total_tokens`. External-audience
+  redaction pseudonymises the repo names as it already does elsewhere.
+  Found on a real ledger whose branches carry no tracker keys: 96% of its
+  tokens were unattributed while 90% of its sessions had a known repo.
+- **Bundled rates for Claude Fable 5.1 and 5.2, Opus 5.5 and Sonnet 5.5**,
+  from Anthropic's pricing page as read on 2026-12-10 (bundle version
+  `2026-12-10`). Their cache-read multipliers differ from earlier models
+  (0.025x for Fable 5.1 and 5.2, 0.05x for Opus 5.5 and Sonnet 5.5), which
+  the bundle records per model. The `claude-fable`, `claude-opus` and
+  `claude-sonnet` import aliases now point at the newest family member.
+  Run `waybill pricing import` to pick them up, then `waybill meter --all`
+  to price events metered before a rate existed.
+
+### Known limitations
+- **Claude Haiku 5.5 is not bundled.** It is priced by prompt length, with
+  a higher tier for requests whose prompt exceeds 100,000 tokens. One flat
+  rate per model cannot represent that, and bundling the lower tier would
+  understate cost without saying so. It stays tokens-only until tiered
+  rates are modelled; `waybill pricing set` can enter a rate by hand for a
+  ledger where the lower tier is known to apply.
+
 ## [2.2.0] - 2026-08-23
 
 Multi-repo attribution, completed — the fix 2.1.0 shipped as a warning.
@@ -895,7 +925,7 @@ metering/attribution path.
   `forecast`, SessionEnd capture hook, bundled `.mcp.json`, marketplace
   manifest.
 
-[Unreleased]: https://github.com/Jakeintech/waybill/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/Jakeintech/waybill/compare/v2.2.0...HEAD
 [1.6.0]: https://github.com/Jakeintech/waybill/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/Jakeintech/waybill/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Jakeintech/waybill/compare/v1.3.0...v1.4.0

@@ -120,3 +120,37 @@ test("redaction: internal strips machine detail, external pseudonymizes determin
   const again = redact(report, "external");
   assert.deepEqual(again.mapping, external.mapping); // deterministic
 });
+
+test("spendData: by_repo reports where tokens were spent as a recorded fact, whatever the attribution", () => {
+  const usage: UsageEvent[] = [
+    // Two repos and a repo-less turn; every turn unattributed on purpose:
+    // the repo breakdown must not depend on the resolver ladder.
+    makeUsage({ ts: "2026-08-11T10:00:00Z", turnIndex: 1, session_id: "s-a", repo: "acme/platform", account: "unattributed", resolver: "none", confidence: 1.0, tokens: { input: 1_000, output: 200, cache_read: 8_000, cache_creation: 800 } }),
+    makeUsage({ ts: "2026-08-11T11:00:00Z", turnIndex: 2, session_id: "s-a", repo: "acme/platform", account: "unattributed", resolver: "none", confidence: 1.0, tokens: { input: 500, output: 100, cache_read: 4_000, cache_creation: 400 } }),
+    makeUsage({ ts: "2026-08-11T12:00:00Z", turnIndex: 1, session_id: "s-b", repo: "acme/ios-app", account: "unattributed", resolver: "none", confidence: 1.0, tokens: { input: 100, output: 50, cache_read: 500, cache_creation: 50 } }),
+    makeUsage({ ts: "2026-08-11T13:00:00Z", turnIndex: 1, session_id: "s-c", repo: null, account: "unattributed", resolver: "none", confidence: 1.0, tokens: { input: 10, output: 5, cache_read: 50, cache_creation: 5 } }),
+  ];
+  const spend = spendData(usage, [], [], defaultConfig(), { from: null, to: null });
+
+  assert.equal(spend.unattributed_pct, 100);
+  assert.deepEqual(
+    spend.by_repo.map((r) => [r.repo, r.tokens, r.sessions]),
+    [["acme/platform", 15_000, 1], ["acme/ios-app", 700, 1], [null, 70, 1]],
+  );
+  // Conservation: the breakdown never drops a turn.
+  assert.equal(spend.by_repo.reduce((n, r) => n + r.tokens, 0), spend.total_tokens);
+  // Unpriced fixtures stay tokens-only here too.
+  assert.equal(spend.by_repo[0]!.cost_usd, null);
+  assert.equal(spend.by_repo[0]!.unpriced_tokens, 15_000);
+});
+
+test("spendData: by_repo pseudonymises repos for an external audience and keeps the numbers", () => {
+  const usage: UsageEvent[] = [
+    makeUsage({ turnIndex: 1, repo: "acme/platform" }),
+    makeUsage({ turnIndex: 2, repo: "acme/ios-app" }),
+  ];
+  const spend = spendData(usage, [], [], defaultConfig(), { from: null, to: null });
+  const external = redact(spend, "external").data as typeof spend;
+  assert.deepEqual(external.by_repo.map((r) => r.repo).sort(), ["repo-1", "repo-2"]);
+  assert.equal(external.by_repo.reduce((n, r) => n + r.tokens, 0), spend.total_tokens);
+});
