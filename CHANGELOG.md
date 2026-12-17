@@ -5,6 +5,34 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [2.4.1] - 2026-12-17
+
+Three faults that made a real ledger fail its own `verify`, and so refuse to
+build a verification pack. Sessions re-meter once on the next `mine --all`.
+
+### Fixed
+- **A forked session was metered as the session it was forked from.** Claude
+  Code opens a fork's transcript with lines copied from the original, under
+  the original's id, and the meter took the first id it saw. Totals for the
+  original no longer added up, and the fork's own spend was filed under the
+  wrong session. A transcript now belongs to the session it is named for, and
+  copied lines are left to the session they came from.
+- **Turns that a re-meter no longer produced kept counting.** They are now
+  retired by a superseding correction, and recorded again if they come back.
+- **Two miners could hold the lock at once** when two sessions ended in the
+  same second, and append the same events twice. The lock now appears with its
+  owner already written, and is only ever released by that owner.
+- A byte-identical repeated event is counted once everywhere and reported as a
+  warning. Two different events under one id are still an error.
+
+### Known limitations
+- **Some forks are still counted twice.** When Claude Code copies history into
+  a new transcript and restamps it with the new session's id, nothing in that
+  file marks the lines as copies. On the maintainer's ledger this is 1.4 B of
+  82 B tokens (1.8%). `verify` cannot see it, because each session is
+  consistent with its own transcript. Planned: count each message id once
+  across the ledger.
+
 ## [2.4.0] - 2026-12-17
 
 Standup without ticket keys, repos that survive deleted folders, an inbox

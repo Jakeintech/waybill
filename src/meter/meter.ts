@@ -16,7 +16,7 @@ import { resolveRate } from "../core/pricing-resolve.ts";
 import { authoritative } from "../core/streams.ts";
 import { addTotals, totalsEqual, zeroTotals } from "../verify/verify.ts";
 import { resolveTurn, type ResolverContext } from "../attribution/resolver.ts";
-import { parseTranscript, type ParsedTranscript } from "./transcript.ts";
+import { parseTranscript, transcriptOwner, type ParsedTranscript } from "./transcript.ts";
 
 export interface MeterInput {
   transcriptPath: string;
@@ -50,8 +50,9 @@ export interface MeterOutput {
 /** Bumped when metering/pricing derivation logic changes shape — stored per
  * session checkpoint so an engine upgrade re-meters stale sessions once
  * (content-addressed events make that a no-op where nothing changed).
+ * 4: forked transcripts meter as their own session; vanished turns retire.
  * 3: overhead tagging (v1.6). */
-export const METER_LOGIC_VERSION = "3";
+export const METER_LOGIC_VERSION = "4";
 
 export function priceTokens(
   config: Config,
@@ -104,6 +105,7 @@ export function meterTranscript(input: MeterInput): MeterOutput {
   const transcript = parseTranscript(input.raw, {
     branchKeyPattern: input.config.metering.branch_key_pattern,
     projectKeys: input.config.tracker.project_keys,
+    owner: transcriptOwner(input.transcriptPath, input.raw),
   });
   // Subagent transcripts (E-02) meter under a composite session id: their
   // lines carry the parent's sessionId, and reusing it verbatim would
@@ -173,6 +175,12 @@ export function meterTranscript(input: MeterInput): MeterOutput {
     usageByGrain.set(`${u.turn.index}|${u.model}`, u);
   }
   const existingIds = new Set(input.existingUsage.map((u) => u.id));
+  const usageSupersededBy = new Map(
+    input.existingUsage.flatMap((u): Array<[string, string]> =>
+      u.supersedes !== null && u.session_id === sessionId ? [[u.supersedes, u.id]] : [],
+    ),
+  );
+  const producedGrains = new Set<string>();
 
   // FR-M2: the transcript is the source of truth. If this session was
   // previously metered from OTel (transcript pruned, then restored or mined
@@ -243,7 +251,9 @@ export function meterTranscript(input: MeterInput): MeterOutput {
     for (const agg of sortedModels) {
       addTotals(emitted, agg.tokens);
       const ts = agg.lastTs !== "" ? agg.lastTs : transcript.lastTs;
-      const prior = usageByGrain.get(`${turn.index}|${agg.model}`);
+      const grain = `${turn.index}|${agg.model}`;
+      producedGrains.add(grain);
+      const prior = usageByGrain.get(grain);
       const extras = Object.keys(agg.extras).length > 0 ? sortRecord(agg.extras) : null;
       // Waste is turn-level; carry it once, on the turn's first model event.
       const waste =
@@ -287,8 +297,28 @@ export function meterTranscript(input: MeterInput): MeterOutput {
       if (prior) {
         event = finalizeEvent("usage", { ...body, supersedes: prior.id }) as UsageEvent;
       }
+      // A turn that was retired and is back: record it on top of its
+      // retirement, or the old superseded id would hide it.
+      for (let by = usageSupersededBy.get(event.id); by !== undefined; by = usageSupersededBy.get(event.id)) {
+        event = finalizeEvent("usage", { ...body, supersedes: by }) as UsageEvent;
+      }
       if (!existingIds.has(event.id)) newUsage.push(event);
     }
+  }
+
+  // FR-M2 again: a turn the transcript no longer yields must not go on
+  // counting beside the ones it does, or Σ usage drifts from the receipt.
+  for (const stale of existingUsageAuth) {
+    if (stale.source === "otel" || producedGrains.has(`${stale.turn.index}|${stale.model}`)) continue;
+    const retire = finalizeEvent("usage", {
+      ts: transcript.lastTs,
+      kind: "correction" as const,
+      schema_version: SCHEMA_VERSION,
+      supersedes: stale.id,
+      session_id: sessionId,
+      detail: "turn no longer in this session's transcript when re-metered",
+    }) as unknown as UsageEvent;
+    if (!existingIds.has(retire.id)) newUsage.push(retire);
   }
 
   // Items this run did not raise are no longer questions. Answered ones stay

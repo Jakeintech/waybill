@@ -14,12 +14,12 @@ import type {
   SessionEvent,
   UsageEvent,
 } from "../core/events.ts";
-import { subagentSessionId } from "../core/events.ts";
+import { rootSessionId, subagentSessionId } from "../core/events.ts";
 import { appendEvents, authoritative, readEvents } from "../core/streams.ts";
 import { RULES_VERSION } from "../attribution/resolver.ts";
 import { acquireLock, releaseLock } from "./lock.ts";
 import { METER_LOGIC_VERSION, meterTranscript, selectOpenEntries } from "./meter.ts";
-import { parseTranscript } from "./transcript.ts";
+import { parseTranscript, sessionIdFromPath, transcriptOwner } from "./transcript.ts";
 import { RepoMemory } from "./repo-memory.ts";
 import { isCurrent, loadState, saveState } from "./state.ts";
 
@@ -174,8 +174,9 @@ export function turnOverridesFor(
  * Returns the same effective id the meter derives: composite for a
  * subagent transcript (agentId on the identity line), plain otherwise —
  * so checkpoints and the duplicate guard never confuse a subagent file
- * with its parent session. */
-function probeSessionId(raw: string): string | null {
+ * with its parent session. `owner` (transcriptOwner) outranks the id on the
+ * first line, as it does in the parser. */
+function probeSessionId(raw: string, owner: string | null): string | null {
   let start = 0;
   for (let i = 0; i < 8 && start < raw.length; i++) {
     const nl = raw.indexOf("\n", start);
@@ -185,8 +186,8 @@ function probeSessionId(raw: string): string | null {
       const parsed = JSON.parse(line) as { sessionId?: string; agentId?: string };
       if (typeof parsed.sessionId === "string") {
         return typeof parsed.agentId === "string" && parsed.agentId !== ""
-          ? subagentSessionId(parsed.sessionId, parsed.agentId)
-          : parsed.sessionId;
+          ? subagentSessionId(owner ?? parsed.sessionId, parsed.agentId)
+          : (owner ?? parsed.sessionId);
       }
     } catch {
       // not JSON — keep probing
@@ -266,11 +267,14 @@ export function meterFile(
   // (a copied project dir, a restored backup) must not take turns
   // superseding each other's receipts on every run. The checkpointed path
   // wins while it still exists and is at least as complete; the loser is
-  // skipped, never metered.
+  // skipped, never metered. A file that is named for the session outranks
+  // one that is not, whatever their sizes: the other is a fork's copy.
   const duplicateOf = (sid: string): boolean => {
     const cp = Object.hasOwn(state.sessions, sid) ? state.sessions[sid] : undefined;
     if (!cp || cp.transcript_path === transcriptPath) return false;
     if (!existsSync(cp.transcript_path)) return false;
+    const named = (path: string): boolean => sessionIdFromPath(path) === rootSessionId(sid);
+    if (named(transcriptPath) !== named(cp.transcript_path)) return named(cp.transcript_path);
     try {
       return statSync(cp.transcript_path).size >= fileBytes;
     } catch {
@@ -278,7 +282,8 @@ export function meterFile(
     }
   };
 
-  const probedId = probeSessionId(raw);
+  const owner = transcriptOwner(transcriptPath, raw);
+  const probedId = probeSessionId(raw, owner);
   if (!force && probedId !== null) {
     if (isCurrent(state, probedId, fileBytes, pricingDigest, fingerprint) || duplicateOf(probedId)) {
       return { session_id: probedId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
@@ -288,6 +293,7 @@ export function meterFile(
   const probe = parseTranscript(raw, {
     branchKeyPattern: config.metering.branch_key_pattern,
     projectKeys: config.tracker.project_keys,
+    owner,
   });
   const sessionId =
     probe.sessionId !== null && probe.agentId !== null
