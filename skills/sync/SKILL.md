@@ -9,7 +9,7 @@ description: >
   Works zero-config from local git history; the Atlassian CLI (acli), the
   gh CLI, or the Atlassian MCP server bundled with this plugin upgrade it. Jira fetches prefer acli — scoped fields, small payloads.
 metadata:
-  version: "2.5.0"
+  version: "2.5.1"
 ---
 
 # Sync
@@ -56,8 +56,8 @@ own data.
      --jql 'assignee = currentUser() AND project IN (<keys>) AND updated >= "<date>"' \
      > /tmp/waybill-keys.json
    # .issues? (with ?) also handles a bare-array payload without erroring:
-   jq -r '(.issues? // .) | .[].key' /tmp/waybill-keys.json | while read -r KEY; do
-     acli jira workitem view "$KEY" --json --fields \
+   jq -r '(.issues? // .) | .[].key' /tmp/waybill-keys.json | while read -r ISSUE; do
+     acli jira workitem view "$ISSUE" --json --fields \
        "summary,status,resolutiondate,created,updated,issuetype,parent,assignee,customfield_10016,customfield_10026,customfield_10002,customfield_10020,customfield_10010,customfield_10014,customfield_10011"
    done | jq -s '.' > /tmp/waybill-items.json
    ```

@@ -267,11 +267,10 @@ evidence tiers.
 **Why isn't `waybill` on my PATH?** The plugin never touches your PATH —
 inside Claude Code, skills invoke the bundled engine via
 `"${CLAUDE_PLUGIN_ROOT}/bin/waybill"`, and that is the supported surface.
-To poke at the CLI directly, run the dependency-free bundle from a clone
-of this repo (Node 20+, no install):
+To poke at the CLI directly, clone this repository and run the
+dependency-free bundle in it (Node 20+, no install):
 
 ```bash
-git clone https://github.com/Jakeintech/waybill && cd waybill
 node bin/waybill.mjs status
 ```
 

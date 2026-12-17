@@ -16,7 +16,7 @@ description: >
   numbers.) Produces a one-page, receipt-backed report; never invents
   numbers.
 metadata:
-  version: "2.5.0"
+  version: "2.5.1"
 ---
 
 # Report

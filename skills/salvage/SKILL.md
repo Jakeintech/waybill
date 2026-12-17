@@ -12,7 +12,7 @@ description: >
   reconstructed entries. Facts tier only — pre-registration is never
   backfilled.
 metadata:
-  version: "2.5.0"
+  version: "2.5.1"
 ---
 
 # Salvage
