@@ -90,7 +90,7 @@ independently proves the committed engine matches `src/`.
 | Skill trigger evals | `claude login` then `claude plugin eval waybill@waybill --threshold 0.8` (cases in `evals/`, incl. an overtrigger negative) | authored; pass rate unmeasured (needs an authenticated CLI) |
 | Live adapter runs | real Linear / GitLab accounts through sync end-to-end | conformance-tested on fixtures only; adapters.md says exactly that |
 | Linux / WSL pass | the CI engine job covers Linux; a manual WSL smoke of hook + miner is wanted | open |
-| Plugin-panel check | after install with **no** env vars: the Errors tab must show nothing for waybill | added at 1.1.1 (`${GITHUB_MCP_PAT:-}`) |
+| Plugin-panel check | after install with **no** env vars: the Errors tab must show nothing for waybill | added at 1.1.1; the empty-token default still failed to connect (HTTP 400), so the GitHub server was unbundled after 2.3.0 |
 
 ## 6. The FINALPASS release gate
 
@@ -131,4 +131,4 @@ minor release, plus one before any schema-affecting change.
 - The OTel fixture family covers one exporter shape; other collectors'
   OTLP framing variants are untested.
 
-Contributions that close a gap qualify for `good first receipt`.
+Contributions that close a gap qualify for `good first issue`.

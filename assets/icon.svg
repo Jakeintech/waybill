@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- waybill plugin icon: a torn receipt with the one highlighted line (docs/brand.md).
+       Rendered to .claude-plugin/icon.png at 1024x1024. -->
+  <rect width="1024" height="1024" fill="#161514"/>
+  <path fill="#F7F2E7" d="M252 152h520v680l-52-48-52 48-52-48-52 48-52-48-52 48-52-48-52 48-52-48-52 48z"/>
+  <g fill="none" stroke="#161514" stroke-width="44" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M356 268l52 168 104-148 104 148 52-168"/>
+  </g>
+  <rect x="308" y="540" width="408" height="84" fill="#F0C674"/>
+  <rect x="340" y="568" width="196" height="28" fill="#161514"/>
+  <rect x="612" y="568" width="72" height="28" fill="#161514"/>
+  <rect x="340" y="680" width="132" height="24" fill="#6B655A"/>
+  <rect x="612" y="680" width="72" height="24" fill="#6B655A"/>
+</svg>

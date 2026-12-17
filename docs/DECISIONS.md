@@ -857,3 +857,43 @@ still cannot dodge the version/CHANGELOG checks. Observed limit,
 recorded honestly: name-scoped tag rules bind the Actions token too
 (v1.x refused, v2.0.0 published), so backfilled tags under a protected
 pattern need the rule relaxed or an owner-side publish.
+
+## 2026-12-17 — Standup reports recorded work, not only attributed work
+
+**Question.** On a real ledger (47 B tokens in 30 days, branches with no
+tracker keys) `query standup` returned three sessions, 133 M tokens and
+nothing in shipped, progressed or opened. Every line it could print needed a
+ledger entry or an attributed account. Should the digest wait for better
+attribution, or report something else?
+
+**Choice.** Report what is recorded regardless of attribution: the repo of
+each metered turn and the user's own commits in the window, joined as
+`worked`. Commits are read at the CLI edge from local git, only in
+directories the window's sessions ran in, and passed to the projection,
+which stays a pure fold. Turn counts now come from windowed usage (the old
+sum counted every turn of a session that began days earlier: 109 reported,
+30 real), date-only bounds are local days, the inbox count is the window's,
+and `last-workday` resolves Mondays in the engine instead of in skill prose.
+
+**Rationale.** A commit subject is a sentence the user wrote about their own
+work; quoting it needs no resolver and no confidence level. `commit_log` is
+capped per repo because a model reads this payload (an uncapped month was
+2 MB); `commit_count` keeps the cap honest, and `commit_coverage` keeps "no
+commits" distinct from "could not look".
+
+## 2026-12-17 — One bundled MCP server, and unknown Jira payloads stop the sync
+
+**Question.** Atlassian moves v1 MCP connections to the v2 tools on 1 March
+2027 and documents the v2 tool names but not their result shape. Separately,
+the bundled GitHub server answered HTTP 400 on every install without a token.
+
+**Choice.** Bundle `https://mcp.atlassian.com/v2/mcp` and drop the GitHub
+server; the gh CLI was already the preferred path. The Jira adapter throws on
+an envelope it does not recognize and on issues without a `fields` object,
+where it used to return an empty list or items titled by their own key.
+
+**Rationale.** The ledger is append-only, so a misread payload is permanent
+and an empty one looks like a clean sync. A product whose first promise is
+"no accounts, no tokens" cannot greet people with a failed connection. The
+v2 path is tested against the documented names and the REST shape only; no
+live v2 capture exists yet, and the adapters table says so.

@@ -55,7 +55,10 @@ the equivalent MCP server, for example:
 ```
 
 > Verify current server URLs/packages against each vendor's own docs before
-> use — endpoints move (Atlassian retired its original SSE endpoint in 2026).
+> use — endpoints move. Atlassian's SSE endpoint ended in 2026, and from
+> 1 March 2027 its v1 MCP connections switch to the v2 tools; waybill bundles
+> v2 (`/v2/mcp`). If you copied the v1 URL into your own config, move it and
+> sign in again: v2 is a separate OAuth resource.
 
 Then update `config.json` (`tracker.kind`, `git.kind`) and re-run
 "initialize my waybill ledger" if scope changed.
@@ -95,9 +98,9 @@ Open a PR that adds:
 |---|---|---|---|
 | git-local | none — reads local `git log` directly | ✅ bundled, default | Zero auth; commits and merges by your own `git config` identities |
 | Jira (Atlassian Cloud) | [acli](https://developer.atlassian.com/cloud/acli/) — `acli jira auth login --web` | ✅ bundled adapter, preferred path | `workitem search` for keys, `workitem view --fields …` per item (REST-shaped, custom fields included) — scoped fields, small payloads; see the sync skill |
-| Jira + Confluence (Atlassian Cloud) | `https://mcp.atlassian.com/v1/mcp/authv2` (official, OAuth) | ✅ bundled | Points, epics, sprints all available; fallback when acli isn't installed |
-| GitHub | the `gh` CLI (`gh pr list --json …`), or `https://api.githubcopilot.com/mcp/` (official, PAT header) | ✅ bundled | gh CLI preferred (scoped fields, small payloads); the adapter accepts REST and gh shapes alike. Fine-grained read-only PAT recommended for the MCP path |
-| GitHub Issues (as tracker) | the GitHub server above, or the `gh` CLI directly | ✅ bundled adapter, conformance-tested | Keys are GitHub's own `owner/repo#number` syntax, derived from the issue URL (see note below); labels → `work_type`, milestone → `sprint`; no estimates, so `points` stays null |
+| Jira + Confluence (Atlassian Cloud) | `https://mcp.atlassian.com/v2/mcp` (official, OAuth) | ✅ bundled; live end-to-end report on v2 welcome | Fallback when acli isn't installed. Atlassian does not document the v2 search result shape, so the adapter accepts the REST shape and stops with an error on anything else |
+| GitHub | the `gh` CLI (`gh pr list --json …`) | ✅ bundled adapter | No MCP server is bundled since 2.4: it failed to connect on every install without a token. To use one anyway, add `https://api.githubcopilot.com/mcp/` yourself with a fine-grained read-only PAT; the adapter accepts REST and gh shapes alike |
+| GitHub Issues (as tracker) | the `gh` CLI | ✅ bundled adapter, conformance-tested | Keys are GitHub's own `owner/repo#number` syntax, derived from the issue URL (see note below); labels → `work_type`, milestone → `sprint`; no estimates, so `points` stays null |
 | Linear | `https://mcp.linear.app/mcp` (official, OAuth) | ✅ bundled adapter, conformance-tested | Estimates → `points`, cycles → `sprint`, projects → `epic_name`; a live end-to-end test report is a welcome first contribution |
 | GitLab | `npx @zereight/mcp-gitlab` (community, PAT) | ✅ bundled adapter, conformance-tested | MRs map to `artifacts.prs`; a live end-to-end test report is a welcome contribution |
 | Bitbucket (Cloud) | Atlassian's server, or save the REST 2.0 `pullrequests?state=MERGED` page to a file | ✅ bundled adapter, conformance-tested | Merged PRs map to `artifacts.prs`; the PR object has no `merged_on`, so `updated_on` of a MERGED PR stands in for merge time (documented approximation, verbatim leaf); no closing-keyword linkage, so `closes` is omitted. Own-data via `identity.json.bitbucket_username` (the author nickname). Live end-to-end report welcome |

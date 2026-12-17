@@ -22,9 +22,23 @@ data off the user's machine, it fails the test (see Non-goals).
 The normative product specification — including the spend-attribution
 engine — lives in [docs/product-spec.md](product-spec.md).
 
-## Next — 2.3.0 candidates (tracked on GitHub)
+## Next (tracked on GitHub)
 
-Every candidate comes from a maintainer field run of 2.2.0 over a real
+First, from a December 2026 run over a 92B-token ledger, the attribution
+fix that matters most:
+
+- **A turn with no known repo must not match every open entry.** The
+  `active_entry` rule treats an unknown repo as a wildcard, so 8,958 of the
+  9,118 open inbox items (98%) are not real questions, and a ledger with a
+  single open entry would book that spend to it at 0.9 confidence. Needs
+  rules v4 and a way to retire the items already filed.
+- **Record the repo while the directory still exists.** It is looked up from
+  disk at metering time, so removed worktrees become `repo: null`. The
+  capture hook already runs inside the directory and can record it.
+- **A live Jira run on Atlassian's v2 MCP**, to replace the documented-names
+  contract with a real capture.
+
+The remaining candidates come from a maintainer field run of 2.2.0 over a
 3.45B-token ledger; each issue carries the verified diagnosis and the
 proposed scope. Nothing here is promised — the issues are the queue.
 
@@ -273,12 +287,11 @@ ledgers individuals chose to publish.
       (`assets/social-preview.png`, 1280×640, from the demo's final
       frame per [brand](brand.md)); uploading it in Settings → Social
       preview is the one remaining owner click.
-- [ ] Submit to the **community marketplace** via
-      <https://platform.claude.com/plugins/submit> (pre-filled answers:
-      [directory-submission](directory-submission.md)). The official
-      marketplace has no application process — community listing is the
-      path.
-- [ ] PR to community lists (awesome-claude-code and plugin directories).
+- [ ] Submit to **Anthropic's plugin directory** at
+      <https://claude.ai/directory/manage> (paid claude.ai plan; pre-filled
+      answers: [directory-submission](directory-submission.md)).
+- [ ] Recommend it to awesome-claude-code through that repo's **web issue
+      form**: a person must file it, and PRs or `gh` are not accepted.
 - [ ] Launch write-up: *"I built a token meter, then ran it on the
       session that built it"* — **drafted with engine-generated numbers
       only** at [docs/launch-post.md](launch-post.md) (re-render from

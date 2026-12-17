@@ -114,20 +114,15 @@ repo (Watch → Custom → Releases) if you want GitHub to email you.
 Connecting your tracker and git host turns commits into receipts with story
 points, epics, and merge timestamps:
 
-```bash
-# Easiest — reuse your authenticated gh CLI:
-export GITHUB_MCP_PAT="$(gh auth token)"
-# Or mint a fine-grained read-only PAT (repos/PRs) at
-# https://github.com/settings/personal-access-tokens and export it instead.
-```
-
-1. For Jira, either of:
+1. For GitHub: `gh auth login`, if you haven't already. Syncs use the gh CLI;
+   there is no token to copy.
+2. For Jira, either of:
    - **[acli](https://developer.atlassian.com/cloud/acli/) (preferred —
      scoped fields, small payloads):** install it, then
      `acli jira auth login --web`. Syncs fetch through it automatically.
    - **Atlassian MCP:** `/mcp` → complete the OAuth flow for `atlassian`
      (no token needed).
-2. Say **"sync my ledger and give me a bootstrap report."**
+3. Say **"sync my ledger and give me a bootstrap report."**
 
 Not sure what is or is not connected? `waybill status` says, and prints the
 exact command to fix anything missing.
@@ -146,7 +141,7 @@ ledger unlocks the stronger claims (see tiers below).
 | Things merge | `sync` reconciles the ledger against your Jira issues and GitHub PRs (or Linear, GitLab, or plain local git) |
 | You wonder where it went | `spend` answers by story/epic/model/week, files the attribution inbox one tap at a time, and tracks budget pacing — one line at 80%/100%, never nagging |
 | You wonder what the bill is even made of | `cache` breaks it down by cache tier: the cache-read share, effective vs list cost (derived, labeled), write premiums netted out — "why is my bill like this", answered with receipts |
-| It's 9:58 and standup is at 10 | `standup` turns the ledger into "what I did yesterday" bullets — shipped, in progress, started — every line traceable to a receipt; `--days 7` makes it a weekly digest |
+| It's 9:58 and standup is at 10 | `standup` answers "what did I do yesterday" from your merged work, your own commits and the metered sessions, repo by repo. It works without ticket keys, reaches back over the weekend on a Monday, and does weekly digests too |
 | Work shipped without a ticket | `salvage` clusters the untracked spend with its receipts (sessions, branches, PRs), proposes what each group plainly was, and turns your one-tap confirmations into reconstructed entries — facts tier, never forged estimates |
 | You just want to *look* | `waybill dashboard` writes a self-contained local page (spend, pacing, cache savings, open work, last 7 days) and opens it in your browser; the miner keeps it fresh — reading your own numbers costs **zero tokens** |
 | The sprint ends | `retro` runs the honest look back: estimates vs. actuals (over-range items named, not hidden), tokens-per-point by model, waste, rework, and what sat on the truck |
@@ -265,7 +260,7 @@ It reads the same `~/.waybill/` ledger your plugin writes.
 
 **Can I use this for performance reviews if my company doesn't ration tokens?** Yes — that's the `perf-review` preset. The token pitch is one output of the ledger, not the point of it.
 
-**Is my data private?** Local JSONL under your home directory. The engine itself makes no network calls; syncs go through the CLIs (`acli`, `gh`) or MCP servers you authorize, scoped to your own items, and `init`/`status` may invoke your locally authenticated `gh`/`acli` to read who you are — nothing of yours is ever sent anywhere you didn't point it.
+**Is my data private?** Yes ([privacy policy](docs/privacy.md)). Local JSONL under your home directory. The engine itself makes no network calls; syncs go through the CLIs (`acli`, `gh`) or MCP servers you authorize, scoped to your own items, and `init`/`status` may invoke your locally authenticated `gh`/`acli` to read who you are — nothing of yours is ever sent anywhere you didn't point it.
 
 **Why won't it compare me to teammates?** Story points aren't comparable across people, scraping colleagues reads as surveillance, and your own trajectory is stronger evidence anyway. ([methodology §6](skills/ledger/references/methodology.md))
 

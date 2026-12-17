@@ -8,6 +8,10 @@
   },
   "repository": "https://github.com/Jakeintech/waybill",
   "homepage": "https://github.com/Jakeintech/waybill",
+  "documentationUrl": "https://github.com/Jakeintech/waybill#readme",
+  "supportUrl": "https://github.com/Jakeintech/waybill/issues",
+  "privacyPolicyUrl": "https://github.com/Jakeintech/waybill/blob/main/docs/privacy.md",
+  "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
   "keywords": [
     "waybill",
@@ -25,5 +29,11 @@
     "mcp",
     "engineering-metrics",
     "developer-productivity"
-  ]
+  ],
+  "network": {
+    "hosts": [
+      "mcp.atlassian.com",
+      "api.github.com"
+    ]
+  }
 }
