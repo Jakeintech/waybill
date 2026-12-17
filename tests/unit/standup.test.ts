@@ -115,8 +115,9 @@ test("standupData: sessions overlap the window; waste rolls up; inbox counted", 
 test("resolveStandupWindow: precedence (from/to > days > date), labels, and errors", () => {
   const now = new Date(2026, 7, 21, 15, 30); // local 2026-08-21
   const explicit = resolveStandupWindow({ date: "yesterday", days: 3, from: "2026-08-01", to: "2026-08-02" }, now);
-  assert.equal(explicit.window.from, "2026-08-01");
-  assert.equal(explicit.window.to, "2026-08-02T23:59:59.999Z"); // date-only --to is inclusive
+  // Date-only bounds are local days, like every other standup window; --to is inclusive.
+  assert.equal(explicit.window.from, localDayWindow(new Date(2026, 7, 1), 0).from);
+  assert.equal(explicit.window.to, localDayWindow(new Date(2026, 7, 2), 0).to);
   assert.equal(explicit.label, null);
 
   const days = resolveStandupWindow({ date: null, days: 7, from: null, to: null }, now);
@@ -198,7 +199,7 @@ test("CLI: query standup returns the query envelope; standup-only flags rejected
     const out = execFileSync(
       process.execPath,
       [join(ROOT, "src", "cli", "main.ts"), "query", "standup", "--from", "2026-08-20", "--to", "2026-08-20"],
-      { encoding: "utf8", env: { ...process.env, WAYBILL_HOME: home } },
+      { encoding: "utf8", env: { ...process.env, WAYBILL_HOME: home, TZ: "UTC" } },
     );
     const parsed = JSON.parse(out) as { audience: string; data: { shipped: unknown[]; tokens: { total: number } } };
     assert.equal(parsed.audience, "self");

@@ -5,6 +5,41 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [Unreleased]
+
+### Added
+- **Standup without ticket keys**: `query standup` returns `worked`, one row
+  per repo with tokens, sessions, turns and your own commits in the window
+  (latest 25 subjects, true `commit_count`). Commits are read from the local
+  git of the directories the window's sessions ran in: every branch and
+  worktree, squash merges and second clones counted once, other people's
+  commits excluded. `commit_coverage` reports directories that no longer
+  exist. External-audience redaction drops the commit list.
+- `--date last-workday`: yesterday, or Friday through Sunday on a Monday. The
+  standup skill now uses it by default.
+- The dashboard's last-7-days panel names repos when nothing carries a key.
+- A [privacy policy](docs/privacy.md), a plugin icon, and the listing fields
+  the plugin directory reads.
+
+### Changed
+- **Jira syncs use Atlassian's v2 MCP endpoint** (`/v2/mcp`). From 1 March
+  2027 Atlassian switches v1 connections to the v2 tools. v2 is a separate
+  OAuth resource, so run `/mcp` and sign in to `atlassian` once after
+  updating. The acli path is unaffected.
+- **The GitHub MCP server is no longer bundled.** Without `GITHUB_MCP_PAT`
+  it failed to connect on every start. Syncs already preferred the gh CLI;
+  to keep an MCP server, add it yourself ([adapters](docs/adapters.md)).
+  `init` and `status` no longer ask for the token, and their JSON reports
+  `gh_cli_authenticated` in place of the two PAT fields.
+
+### Fixed
+- Standup counted every turn of a multi-day session, not the window's turns.
+- Standup `--from`/`--to` dates were UTC days while `--date` was local.
+- Standup reported the all-time attribution inbox as the window's, and
+  detached checkouts as a branch called `HEAD`.
+- An unrecognized Jira payload was read as "no issues", and a flattened issue
+  as an item titled by its own key. Both now stop the sync with an error.
+
 ## [2.3.0] - 2026-12-10
 
 Spend by repo, and bundled rates for the Claude 5.5 family. Minor:

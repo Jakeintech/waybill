@@ -7,13 +7,10 @@ import { loadPricingBundle } from "../core/pricing-bundle.ts";
 import { defaultProjectsDir, listTranscripts, meterAllQuiet, repoFromCwd } from "../meter/run.ts";
 import { applyBundledPricing, type PricingImportResult } from "./cmd-pricing.ts";
 
-// Fine-grained read-only is the whole posture (E-13): sync only ever
-// reads your own issues and PRs, so init must never ask for classic
-// write scope. README's upgrade path says the same.
-const GITHUB_PAT_MESSAGE =
-  "Export GITHUB_MCP_PAT in your shell profile (easiest: \"$(gh auth token)\"). " +
-  "Or mint a fine-grained read-only PAT (repository contents + pull requests, read-only) " +
-  "at https://github.com/settings/personal-access-tokens";
+// Optional on purpose: metering, standups and the git-local floor need no
+// GitHub access at all, so this is never phrased as a missing credential.
+const GITHUB_CLI_MESSAGE =
+  "optional: sign in to the GitHub CLI (gh auth login) so syncs can read your own merged PRs; everything else works without it";
 
 function git(home: string, args: string[]): void {
   execFileSync("git", ["-C", home, ...args], {
@@ -192,7 +189,7 @@ export function runInit(home: string, args: string[], json: boolean): number {
   }
 
   const retention = checkRetention(claudeSettings);
-  const githubPatSet = (process.env["GITHUB_MCP_PAT"] ?? "") !== "";
+  const ghAuthenticated = tryExec("gh", ["auth", "status"]) !== null;
   // "Bundled vs custom" in the configured line is decided by version match,
   // not by whether THIS run imported — a re-init after an earlier bundled
   // import must not relabel the same rates as custom.
@@ -221,7 +218,7 @@ export function runInit(home: string, args: string[], json: boolean): number {
     retention.warning === null && retention.recommendation === null
       ? `transcript retention (${retention.effective})`
       : null,
-    githubPatSet ? "GitHub MCP (GITHUB_MCP_PAT set)" : null,
+    ghAuthenticated ? "GitHub sync (gh CLI signed in)" : null,
   ].filter((line): line is string => line !== null);
 
   const needsAction: string[] = [
@@ -232,7 +229,7 @@ export function runInit(home: string, args: string[], json: boolean): number {
     config.pricing.version === null || Object.keys(config.pricing.models).length === 0
       ? "no pricing configured — costs stay tokens-only; run: waybill pricing import"
       : null,
-    !githubPatSet ? GITHUB_PAT_MESSAGE : null,
+    !ghAuthenticated ? GITHUB_CLI_MESSAGE : null,
   ].filter((line): line is string => line !== null);
 
   const result = {
@@ -243,7 +240,7 @@ export function runInit(home: string, args: string[], json: boolean): number {
     identity: { git_emails: identity.git_emails, github_login: identity.github_login },
     retention,
     pricing: pricing ?? { imported: [], unknown: [], version: config.pricing.version },
-    github_mcp_pat_set: githubPatSet,
+    gh_cli_authenticated: ghAuthenticated,
     configured,
     needs_action: needsAction,
   };

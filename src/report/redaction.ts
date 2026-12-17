@@ -20,7 +20,8 @@ export interface RedactionResult {
 const SESSION_KEYS = new Set(["session_id", "transcript_path", "cwd", "sessions"]);
 // `branches` (standup session_summary): branch names embed tracker keys and
 // story titles — machine-adjacent detail with no place outside the org.
-const EXTERNAL_DROP = new Set(["title", "prs", "url", "urls", "deploy", "notes", "branches"]);
+// `commit_log` (standup worked): shas and subjects; `commit_count` stays.
+const EXTERNAL_DROP = new Set(["title", "prs", "url", "urls", "deploy", "notes", "branches", "commit_log"]);
 
 function collectStrings(value: unknown, field: string, into: Set<string>): void {
   if (value === null || typeof value !== "object") return;

@@ -65,19 +65,47 @@ function points(fields: Record<string, unknown>, ctx: AdapterContext): number | 
   return null;
 }
 
-/** Jira Cloud REST search payload ({issues: [...]}) → WorkItems. Pure. */
+/** The issue list inside a fetch payload: REST search's `{issues: [...]}` or a
+ * bare array. Anything else throws. Reading an unknown envelope as "no
+ * issues" would report a broken fetch as an up-to-date ledger. */
+function issuesOf(raw: unknown): JiraIssue[] {
+  const list = Array.isArray(raw) ? raw : (raw as { issues?: unknown } | null)?.issues;
+  if (!Array.isArray(list)) {
+    throw new Error(
+      "unrecognized Jira payload: expected an array of issues or {issues: [...]}; nothing was synced. " +
+        "Save the search tool's JSON result itself, not the message around it",
+    );
+  }
+  return list as JiraIssue[];
+}
+
+/** The issue's fields, with any `customFields` group lifted beside the
+ * system fields: Atlassian's v2 MCP tools may nest custom values there. */
+function fieldsOf(issue: JiraIssue, key: string): Record<string, unknown> {
+  const fields = issue.fields;
+  if (fields === null || typeof fields !== "object") {
+    throw new Error(
+      `unrecognized Jira payload: ${key} has no fields object; nothing was synced. ` +
+        "Request the fields the sync skill lists and save the result unflattened",
+    );
+  }
+  const custom = fields["customFields"];
+  return custom !== null && typeof custom === "object" && !Array.isArray(custom)
+    ? { ...(custom as Record<string, unknown>), ...fields }
+    : fields;
+}
+
+/** Jira Cloud issues (REST-shaped) → WorkItems. Pure. */
 export const jiraAdapter: TrackerAdapter = {
   kind: "jira",
   normalizeItems(raw: unknown, ctx: AdapterContext): WorkItem[] {
-    const issues: JiraIssue[] = Array.isArray(raw)
-      ? (raw as JiraIssue[])
-      : ((raw as { issues?: JiraIssue[] })?.issues ?? []);
+    const issues = issuesOf(raw);
     const out: WorkItem[] = [];
     const keyRe = new RegExp(`^(?:${ctx.keyPattern})$`);
     for (const issue of issues) {
       const key = str(issue.key);
       if (!key || !keyRe.test(key)) continue;
-      const fields = issue.fields ?? {};
+      const fields = fieldsOf(issue, key);
       // Own data only: an issue assigned to someone else is dropped, even
       // if a mis-scoped JQL fetched it.
       const assignee = str(

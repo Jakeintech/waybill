@@ -38,7 +38,7 @@ export interface RepoSummary {
 const FIELD_SEP = "\u001f";
 const RECORD_SEP = "\u001e";
 
-export function gitLogRaw(path: string, sinceIso: string, untilIso?: string): string {
+export function gitLogRaw(path: string, sinceIso: string, untilIso?: string, revs: string[] = []): string {
   return execFileSync(
     "git",
     [
@@ -46,6 +46,7 @@ export function gitLogRaw(path: string, sinceIso: string, untilIso?: string): st
       ...(untilIso !== undefined ? [`--until=${untilIso}`] : []),
       "--date=iso-strict",
       "--pretty=format:%H%x1f%ae%x1f%ad%x1f%cd%x1f%P%x1f%D%x1f%s%x1f%b%x1e",
+      ...revs,
     ],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30000, maxBuffer: 64 * 1024 * 1024 },
   );

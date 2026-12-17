@@ -248,6 +248,16 @@
     });
     box.appendChild(ulP);
   }
+  // Work no tracker key explains still happened: name the repos.
+  var repos = su.worked.filter(function (w) { return w.repo !== null; });
+  if (su.shipped.length === 0 && su.progressed.length === 0 && repos.length > 0) {
+    any = true;
+    var ulW = h("ul", { class: "plain" });
+    repos.slice(0, 6).forEach(function (w) {
+      ulW.appendChild(h("li", { text: "Worked in " + w.repo + " (" + w.turns + " turns, " + fmt(w.tokens) + " tokens)" }));
+    });
+    box.appendChild(ulW);
+  }
   if (!any) box.appendChild(h("p", { class: "empty", text: "No recorded activity in the last 7 days." }));
   root.appendChild(box);
 })();

@@ -7,8 +7,7 @@ description: >
   ledger", "import my recent tickets", "bootstrap my ledger", "import my
   history", or after a period of unlogged work.
   Works zero-config from local git history; the Atlassian CLI (acli), the
-  gh CLI, or the Atlassian/GitHub MCP servers bundled with this plugin
-  upgrade it. Jira fetches prefer acli — scoped fields, small payloads.
+  gh CLI, or the Atlassian MCP server bundled with this plugin upgrade it. Jira fetches prefer acli — scoped fields, small payloads.
 metadata:
   version: "2.3.0"
 ---
@@ -83,13 +82,21 @@ own data.
    window (a handful of updated items), slow for a big backfill — past
    ~50 items, prefer the MCP fallback's single search for that one run.
 
-   **Atlassian MCP — fallback (no acli):** search issues assigned to the
-   current user in the configured projects, updated since `last_sync` —
-   the same JQL. Request fields: summary, status, resolutiondate, created,
+   **Atlassian MCP — fallback (no acli):** the bundled server is
+   Atlassian's v2 endpoint. Call `getAccessibleAtlassianResources` once for
+   the site's `cloudId`, then `searchJiraIssuesUsingJql` with that
+   `cloudId` and the same JQL (both tools are listed directly; no
+   `discover` step needed). Read the tool's own input schema for paging and
+   follow it to the last page: a truncated search reads as "nothing else
+   shipped". Request fields: summary, status, resolutiondate, created,
    updated, issuetype, parent, **assignee** (the adapter's own-data check
    reads its accountId), and the points/sprint/epic custom fields
    (10016/10026/10002, 10020/10010, 10014/10011 are the common ids). Save
-   the raw JSON response verbatim to `/tmp/waybill-items.json`.
+   the JSON result verbatim to `/tmp/waybill-items.json`: the tool's result
+   itself, not a message or summary around it. The engine refuses a payload
+   it does not recognize (exit code non-zero, nothing written). If that
+   happens, report the message and use acli; never reshape the payload by
+   hand to get past it. For the user's accountId use `atlassianUserInfo`.
 
    **GitHub Issues as the tracker** (`tracker.kind: "github-issues"`):
    fetch with the gh CLI instead —
@@ -122,7 +129,8 @@ own data.
 
    (Repeat per repo; concatenate arrays with `jq -s 'add'` if needed.
    Request the **body** — closing keywords there, "Fixes #12", are how PRs
-   link to GitHub issues.) **GitHub MCP fallback:** search PRs authored by
+   link to GitHub issues.) **GitHub MCP fallback**, only if the user has
+   connected a GitHub MCP server themselves (none is bundled): search PRs authored by
    the user in configured repos merged since `last_sync` into the default
    branch (e.g. `is:pr author:@me is:merged merged:>=<date>
    repo:<org/name>`), requesting the body along with
@@ -178,9 +186,7 @@ started using Claude Code) and apply only its baseline.
 If a fetch path is unavailable or errors, say which one, do the half that
 works (the git-local floor always works), and never substitute guessed
 data for the missing half. Then help the user connect it — with commands,
-not links: for GitHub, `export GITHUB_MCP_PAT="$(gh auth token)"` when an
-authenticated gh CLI exists (check with `gh auth status`), else a
-fine-grained read-only PAT from github.com/settings/personal-access-tokens;
+not links: for GitHub, `gh auth login` (check with `gh auth status`);
 for Jira, either `acli jira auth login --web` (install:
 developer.atlassian.com/cloud/acli — the lighter path) or `/mcp` and the
 Atlassian OAuth flow. `"${CLAUDE_PLUGIN_ROOT}/bin/waybill" status` prints

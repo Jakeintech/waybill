@@ -1,15 +1,22 @@
 # Plugin-directory submission — everything pre-filled
 
-Submissions go to the **community marketplace** through
-<https://platform.claude.com/plugins/submit>. Only the repo owner can
-submit. The official marketplace (the plugins available by default in
-every Claude Code install) has **no application process** — there is
-nothing to apply to there; community listing is the path. Everything
-the form is likely to ask is collected here — copy-paste and send.
+Submit at <https://claude.ai/directory/manage>. It needs a paid claude.ai
+plan (Pro, Max, Ultra, or a Team/Enterprise Owner) and a connected GitHub
+account with push access to this repository. Each version is validated and
+security-scanned; some are held for a reviewer, and Anthropic publishes no
+review time. Updates are picked up from the tracked branch when
+`plugin.json`'s version goes up. (Checked 2026-12-17. The older
+`anthropics/claude-plugins-community` repo is deprecated, and
+`claude-plugins-official` does not take submissions.)
 
-> An earlier draft pointed at a `clau.de/plugin-directory-submission`
-> form; that URL is dead. If the submission surface moves again, the
-> pre-filled answers below still apply.
+**Expect Claude Code only.** claude.ai and Cowork refuse any plugin with a
+`bin/` directory. That costs nothing here: waybill meters local Claude Code
+transcripts, which those surfaces don't have. The scan may also hold
+`bin/waybill.mjs` because it is a bundle; it is unminified, and CI proves it
+matches `src/`, so say so in the notes.
+
+**The icon is taken from the first submission only.** Check
+`.claude-plugin/icon.png` is the one you want before sending.
 
 ## Validating before you submit (the two-manifest wrinkle)
 
@@ -37,8 +44,10 @@ a submission reviewer effectively sees).
 | Homepage / docs | <https://github.com/Jakeintech/waybill> (README + full product spec in `docs/`) |
 | Author | Jakeintech (<https://github.com/Jakeintech>) |
 | License | MIT |
-| Current version | 2.0.0 (see [Releases](https://github.com/Jakeintech/waybill/releases)) |
-| MCP servers bundled | GitHub (`api.githubcopilot.com`, PAT via `GITHUB_MCP_PAT`, optional) and Atlassian (`mcp.atlassian.com`, OAuth, optional) — both are sync *upgrades*; the plugin is fully functional with zero auth |
+| Current version | `plugin.json` is authoritative (see [Releases](https://github.com/Jakeintech/waybill/releases)) |
+| MCP servers bundled | Atlassian (`mcp.atlassian.com/v2/mcp`, OAuth), optional: a Jira sync upgrade. The plugin is fully functional with zero auth |
+| Privacy policy | <https://github.com/Jakeintech/waybill/blob/main/docs/privacy.md> |
+| Support | <https://github.com/Jakeintech/waybill/issues> |
 | Install (today) | `claude plugin marketplace add Jakeintech/waybill` then `claude plugin install waybill@waybill` |
 
 ## The paragraph version (if the form has a free-text pitch)
@@ -56,7 +65,7 @@ a submission reviewer effectively sees).
 > registers, and a verification pack (`export --pack`) that lets the
 > *recipient* re-run the integrity checks offline. Hard commitments,
 > tested: no peer comparison, no surveillance, no telemetry, no hosted
-> service. 192-test suite, reproducible build, adversarial architecture
+> service. Full test suite, reproducible build, adversarial architecture
 > review recorded in-repo.
 
 ## Quality/security review notes (for the reviewer)
@@ -75,8 +84,10 @@ a submission reviewer effectively sees).
 
 ## Community-list PRs (same material)
 
-For [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code)-style
-lists, the one-liner:
+[awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code)
+takes recommendations only through its web issue form
+(`recommend-resource.yml`), filed by a person: no PRs, no `gh`, no agents.
+The one-liner, for it and similar lists:
 
 > **[Waybill](https://github.com/Jakeintech/waybill)** — token
 > accounting for AI-assisted work: deterministic metering, story-level

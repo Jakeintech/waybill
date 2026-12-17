@@ -3,14 +3,18 @@
 ## What this plugin touches
 
 - **Local files**: the ledger under `~/.waybill/` (or
-  `$WAYBILL_HOME`) and Claude Code session transcripts it is asked to
-  mine. Nothing is uploaded by the plugin itself.
-- **Network**: only the MCP servers configured in `.mcp.json` — Atlassian's
-  and GitHub's official remote servers by default — using credentials you
-  provide (OAuth, or `GITHUB_MCP_PAT` from your environment). Queries are
-  scoped to the current user's own issues and PRs.
-- **Secrets**: never written to the ledger or the repo. The GitHub PAT lives
-  only in your environment; use a fine-grained, read-only token.
+  `$WAYBILL_HOME`), Claude Code session transcripts, and the local git
+  history of the directories those sessions ran in (your own commits only).
+  Nothing is uploaded by the plugin itself.
+- **Network**: the engine opens no connections itself; `init` and `status`
+  may ask your signed-in `gh`/`acli` who you are. Syncs go through the CLIs
+  you signed in to (`gh`, `acli`) or Atlassian's official MCP server, the one
+  server in `.mcp.json` (OAuth). Queries are scoped to the current user's own
+  issues and PRs.
+- **Secrets**: the plugin asks for none and stores none. Each CLI and the
+  MCP client keep their own credentials.
+
+The plain-language version is the [privacy policy](docs/privacy.md).
 
 ## Supported versions
 

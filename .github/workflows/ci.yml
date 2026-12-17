@@ -13,7 +13,7 @@ jobs:
     name: Validate plugin structure
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run validator
         run: bash scripts/validate-plugin.sh
 
@@ -21,7 +21,7 @@ jobs:
     name: Lint shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ShellCheck
         run: shellcheck scripts/*.sh tests/*.sh
 
@@ -29,7 +29,7 @@ jobs:
     name: Test hook script
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run hook tests
         run: bash tests/test-capture-session.sh
 
@@ -37,8 +37,8 @@ jobs:
     name: Engine — typecheck, tests, reproducible build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -58,8 +58,8 @@ jobs:
     name: Release gate (self-verifying claims)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -77,8 +77,8 @@ jobs:
     # where the ANTHROPIC_API_KEY secret is unavailable). Forks stay green.
     if: ${{ vars.RUN_TRIGGER_EVALS == 'true' && github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Install Claude Code CLI
