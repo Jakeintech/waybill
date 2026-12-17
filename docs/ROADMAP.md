@@ -61,6 +61,10 @@ proposed scope. Nothing here is promised — the issues are the queue.
   [#25](https://github.com/Jakeintech/waybill/issues/25) multi-agent
   ingestion umbrella.
 
+## Shipped — 2.5.1 (2026-12)
+
+Wording and manifest fixes from the plugin directory's validator.
+
 ## Shipped — 2.5.0 (2026-12)
 
 Each response counts once across forked sessions and subagents, independent

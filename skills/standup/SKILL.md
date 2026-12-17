@@ -13,7 +13,7 @@ description: >
   receipts.) Every bullet traces to a record; nothing is padded or
   invented.
 metadata:
-  version: "2.5.0"
+  version: "2.5.1"
 ---
 
 # Standup
