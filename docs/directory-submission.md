@@ -9,11 +9,28 @@ review time. Updates are picked up from the tracked branch when
 `anthropics/claude-plugins-community` repo is deprecated, and
 `claude-plugins-official` does not take submissions.)
 
-**Expect Claude Code only.** claude.ai and Cowork refuse any plugin with a
-`bin/` directory. That costs nothing here: waybill meters local Claude Code
-transcripts, which those surfaces don't have. The scan may also hold
-`bin/waybill.mjs` because it is a bundle; it is unminified, and CI proves it
-matches `src/`, so say so in the notes.
+**Blocked until the publisher is Verified (checked in the portal on
+2026-12-17).** Validation of `main` gave 5 blocking findings and 25 refusals.
+Accounts that are not a Verified organization cannot ship command hooks,
+files in `bin/`, scripts, lockfiles, or a `package.json` with `scripts`.
+Waybill's meter is a hook and an engine, so this is not something to trim.
+`claude plugin validate` reports none of it.
+
+To get there:
+
+1. Request Verified status under Submissions, Help and appeals. It needs a
+   paid plan, a domain proven with a DNS TXT record, and a legal name and
+   website that match it. A person at Anthropic decides.
+2. Submit a subfolder that holds only the shipped plugin (manifest, skills,
+   hooks, engine, icon, license, README). The portal scans every file it is
+   pointed at, and the tests, tooling and docs here raise most of the
+   refusals.
+3. Expect a name finding: "waybill" is close to the listed `waybill.ge`.
+   Appeal it or pick a distinct listing name.
+
+claude.ai and Cowork refuse any plugin with a `bin/` directory, so the listing
+would be for Claude Code. That costs nothing: waybill meters local Claude Code
+transcripts, which those surfaces don't have.
 
 **The icon is taken from the first submission only.** Check
 `.claude-plugin/icon.png` is the one you want before sending.

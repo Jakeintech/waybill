@@ -297,8 +297,9 @@ ledgers individuals chose to publish.
 - [x] Social preview image set in repo settings (`assets/social-preview.png`,
       source beside it). Re-upload after any change: GitHub has no API for it.
 - [ ] Submit to **Anthropic's plugin directory** at
-      <https://claude.ai/directory/manage> (paid claude.ai plan; pre-filled
-      answers: [directory-submission](directory-submission.md)).
+      <https://claude.ai/directory/manage>. Needs Verified status first: only
+      Verified organizations may ship hooks and an engine
+      ([what it takes](directory-submission.md)).
 - [ ] Recommend it to awesome-claude-code through that repo's **web issue
       form**: a person must file it, and PRs or `gh` are not accepted.
 - [ ] Launch write-up: *"I built a token meter, then ran it on the
