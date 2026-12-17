@@ -31,7 +31,7 @@ headings, a few short bullets, nothing else. The engine returns the facts.
 Exactly this shape, as plain Markdown:
 
 ```markdown
-**Standup: Wed Dec 17**
+**Standup: Thu Dec 17**
 
 **Yesterday**
 - api: shipped retry backoff (#412)

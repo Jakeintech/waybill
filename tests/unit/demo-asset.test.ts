@@ -36,7 +36,7 @@ test("demo.svg animation: every group holds the final frame (ends at opacity 1, 
   void frames;
 });
 
-test("demo.svg payoff: the pitch groups are visible from 0s (cold open) and across the loop boundary", () => {
+test("demo.svg payoff: the standup groups are visible from 0s (cold open) and across the loop boundary", () => {
   for (const k of ["k8", "k9"]) {
     const m = new RegExp(`@keyframes\\s+${k}\\s*\\{(.*)\\}`).exec(svg);
     assert.ok(m, `${k} present`);

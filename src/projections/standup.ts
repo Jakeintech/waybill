@@ -332,7 +332,7 @@ export function standupData(
 /** The other half of a standup: what comes after the window. */
 export interface StandupNext {
   /** Section headings in the user's calendar, so no renderer has to turn
-   * UTC instants back into days: "Wed Dec 17", and "Yesterday", "Since
+   * UTC instants back into days: "Thu Dec 17", and "Yesterday", "Since
    * Friday", "Last 7 days" or the date itself. */
   headings: { date: string; window: string };
   /** Work recorded between the end of the window and now, by repo. Empty

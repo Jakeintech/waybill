@@ -10,6 +10,7 @@ compatibility surface.
 ### Changed
 - The listing description leads with token spend and the standup, which need no
   Jira, instead of Jira stories and performance reviews.
+- The README demo opens on the standup in its new format.
 
 ## [2.5.1] - 2026-12-17
 

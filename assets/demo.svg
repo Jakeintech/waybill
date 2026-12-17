@@ -1,89 +1,99 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 484" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
-  <!-- waybill demo: sync → standup → token pitch → verify. Pure SVG/CSS,
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 586" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+  <!-- waybill demo: standup → spend → token pitch → verify. Pure SVG/CSS,
        no scripts, no external requests; demo data. 36s loop.
        Base opacity is 1 (E-03): wherever CSS animation doesn't run
        (Firefox <img>, previews, thumbnails), the full static transcript
        renders. Animated playback cold-opens on the payoff frame (the
-       token-pitch numbers, visible from 0s), clears into the story, and
-       holds the finished transcript instead of fading to nothing — the
-       payoff groups stay lit across the loop boundary. -->
+       standup, visible from 0s), clears into the story, and holds the
+       finished transcript instead of fading to nothing. The standup stays
+       lit across the loop boundary. -->
   <style>
     .l { fill: #E6E8EF; }
+    .b { fill: #E6E8EF; font-weight: 700; }
     .p { fill: #7ED8A0; font-weight: 600; }
     .u { fill: #7B89E4; font-weight: 600; }
     .d { fill: #8A93A6; }
-    .a { fill: #F0C674; }
+    .a { fill: #F0C674; font-weight: 600; }
     .g { opacity: 1; animation: 36s linear infinite; }
-    .g1  { animation-name: k1; }  @keyframes k1  { 0%,11% { opacity:0 } 13% { opacity:1 } 100% { opacity:1 } }
-    .g2  { animation-name: k2;  } @keyframes k2  { 0%,16% { opacity:0 } 18% { opacity:1 } 100% { opacity:1 } }
-    .g3  { animation-name: k3;  } @keyframes k3  { 0%,22% { opacity:0 } 24% { opacity:1 } 100% { opacity:1 } }
-    .g4  { animation-name: k4;  } @keyframes k4  { 0%,26% { opacity:0 } 28% { opacity:1 } 100% { opacity:1 } }
-    .g5  { animation-name: k5;  } @keyframes k5  { 0%,33% { opacity:0 } 35% { opacity:1 } 100% { opacity:1 } }
-    .g6  { animation-name: k6;  } @keyframes k6  { 0%,40% { opacity:0 } 42% { opacity:1 } 100% { opacity:1 } }
-    .g7  { animation-name: k7;  } @keyframes k7  { 0%,44% { opacity:0 } 46% { opacity:1 } 100% { opacity:1 } }
-    .g8  { animation-name: k8;  } @keyframes k8  { 0% { opacity:1 } 8% { opacity:1 } 10%,55% { opacity:0 } 57% { opacity:1 } 100% { opacity:1 } }
-    .g9  { animation-name: k9;  } @keyframes k9  { 0% { opacity:1 } 8% { opacity:1 } 10%,60% { opacity:0 } 62% { opacity:1 } 100% { opacity:1 } }
-    .g10 { animation-name: k10; } @keyframes k10 { 0%,70% { opacity:0 } 72% { opacity:1 } 100% { opacity:1 } }
-    .g11 { animation-name: k11; } @keyframes k11 { 0%,74% { opacity:0 } 76% { opacity:1 } 100% { opacity:1 } }
-    .g12 { animation-name: k12; } @keyframes k12 { 0%,84% { opacity:0 } 86% { opacity:1 } 100% { opacity:1 } }
+    .g1 { animation-name: k1; } @keyframes k1 { 0%,9% { opacity:0 } 11% { opacity:1 } 100% { opacity:1 } }
+    .g2 { animation-name: k2; } @keyframes k2 { 0%,13% { opacity:0 } 15% { opacity:1 } 100% { opacity:1 } }
+    .g3 { animation-name: k3; } @keyframes k3 { 0%,18% { opacity:0 } 20% { opacity:1 } 100% { opacity:1 } }
+    .g4 { animation-name: k4; } @keyframes k4 { 0%,44% { opacity:0 } 46% { opacity:1 } 100% { opacity:1 } }
+    .g5 { animation-name: k5; } @keyframes k5 { 0%,48% { opacity:0 } 50% { opacity:1 } 100% { opacity:1 } }
+    .g6 { animation-name: k6; } @keyframes k6 { 0%,58% { opacity:0 } 60% { opacity:1 } 100% { opacity:1 } }
+    .g7 { animation-name: k7; } @keyframes k7 { 0%,62% { opacity:0 } 64% { opacity:1 } 100% { opacity:1 } }
+    .g8 { animation-name: k8; } @keyframes k8 { 0% { opacity:1 } 8% { opacity:1 } 9%,25% { opacity:0 } 27% { opacity:1 } 100% { opacity:1 } }
+    .g9 { animation-name: k9; } @keyframes k9 { 0% { opacity:1 } 8% { opacity:1 } 9%,29% { opacity:0 } 31% { opacity:1 } 100% { opacity:1 } }
+    .g10 { animation-name: k10; } @keyframes k10 { 0%,74% { opacity:0 } 76% { opacity:1 } 100% { opacity:1 } }
+    .g11 { animation-name: k11; } @keyframes k11 { 0%,78% { opacity:0 } 80% { opacity:1 } 100% { opacity:1 } }
+    .g12 { animation-name: k12; } @keyframes k12 { 0%,86% { opacity:0 } 88% { opacity:1 } 100% { opacity:1 } }
   </style>
 
-  <rect width="800" height="484" rx="10" fill="#1B2129"/>
+  <rect width="800" height="586" rx="10" fill="#1B2129"/>
   <rect width="800" height="34" rx="10" fill="#232A35"/>
   <rect y="24" width="800" height="10" fill="#232A35"/>
   <circle cx="22" cy="17" r="5.5" fill="#FF5F57"/>
   <circle cx="42" cy="17" r="5.5" fill="#FEBC2E"/>
   <circle cx="62" cy="17" r="5.5" fill="#28C840"/>
-  <text x="400" y="21" text-anchor="middle" class="d" font-size="12">waybill — token accounting for AI-assisted work (demo data)</text>
+  <text x="400" y="21" text-anchor="middle" class="d" font-size="12">waybill (demo data)</text>
 
   <g class="g g1">
     <text x="24" y="62" class="p">❯ claude</text>
     <text x="24" y="82"><tspan class="d">&gt; </tspan><tspan class="u">initialize my waybill ledger</tspan></text>
   </g>
+
   <g class="g g2">
-    <text x="24" y="102" class="l">Initialized ~/.waybill (git repo, append-only streams)</text>
-    <text x="24" y="120" class="l">Pricing: 14 bundled Anthropic models imported — costs appear from day one</text>
+    <text x="24" y="102" class="l">Initialized ~/.waybill. Reads the transcripts already on this machine.</text>
   </g>
 
   <g class="g g3">
-    <text x="24" y="146"><tspan class="d">&gt; </tspan><tspan class="u">sync my ledger</tspan></text>
-  </g>
-  <g class="g g4">
-    <text x="24" y="166" class="l">12 shipped items reconciled from Jira + merged PRs · baseline derived</text>
-    <text x="24" y="184" class="d">(escrow-sealed estimates carried forward; 2 orphans surfaced, not hidden)</text>
-  </g>
-
-  <g class="g g5">
-    <text x="24" y="212" class="d">… a sprint of normal work; the SessionEnd miner meters every token,</text>
-    <text x="24" y="230" class="d">    deterministically, offline — no model calls, no network …</text>
-  </g>
-
-  <g class="g g6">
-    <text x="24" y="258"><tspan class="d">&gt; </tspan><tspan class="u">what did I do yesterday</tspan></text>
-  </g>
-  <g class="g g7">
-    <text x="24" y="278" class="l">• Shipped: PLAT-482 — Retry logic for checkout webhook (5 pts, PR #1932)</text>
-    <text x="24" y="296" class="l">• acme/data-pipeline: ingest dedupe, backfill job (6 commits)</text>
-    <text x="24" y="314" class="d">from 1 shipped story, 6 commits, 7 sessions — nothing recalled, nothing padded</text>
+    <text x="24" y="128" class="d">… a sprint of normal work, metered offline after each session …</text>
   </g>
 
   <g class="g g8">
-    <text x="24" y="342"><tspan class="d">&gt; </tspan><tspan class="u">build my token pitch</tspan></text>
+    <text x="24" y="156"><tspan class="d">&gt; </tspan><tspan class="u">prep my standup</tspan></text>
   </g>
+
   <g class="g g9">
-    <text x="24" y="362" class="l">Since the July grant: 34 points shipped, 11 PRs merged &amp; deployed,</text>
-    <text x="24" y="380" class="l">31–58 hours saved (pre-registered basis), at 0.9M tokens per point.</text>
-    <text x="24" y="398" class="a">62% of grant spent · 8% unattributed — shown, never hidden</text>
+    <text x="24" y="178" class="b">Standup: Thu Dec 17</text>
+    <text x="24" y="202" class="a">Yesterday</text>
+    <text x="24" y="220" class="l">- platform: shipped retry backoff for checkout (#1932)</text>
+    <text x="24" y="238" class="l">- data-pipeline: stopped duplicate ingests, backfill in progress</text>
+    <text x="24" y="262" class="a">Today</text>
+    <text x="24" y="280" class="l">- data-pipeline: finish the backfill</text>
+    <text x="24" y="304" class="a">Blockers</text>
+    <text x="24" y="322" class="l">- site #88: CI failing</text>
+  </g>
+
+  <g class="g g4">
+    <text x="24" y="352"><tspan class="d">&gt; </tspan><tspan class="u">where did my tokens go</tspan></text>
+  </g>
+
+  <g class="g g5">
+    <text x="24" y="372" class="l">Last 7 days: 41.2M tokens. platform 62%, data-pipeline 29%, site 9%.</text>
+    <text x="24" y="390" class="d">8% has no ticket: shown, never hidden</text>
+  </g>
+
+  <g class="g g6">
+    <text x="24" y="420"><tspan class="d">&gt; </tspan><tspan class="u">build my token pitch</tspan></text>
+  </g>
+
+  <g class="g g7">
+    <text x="24" y="440" class="l">Since the October grant: 34 points shipped, 11 PRs merged and deployed,</text>
+    <text x="24" y="458" class="l">31–58 hours saved (pre-registered), at 0.9M tokens per point.</text>
   </g>
 
   <g class="g g10">
-    <text x="24" y="426" class="p">❯ waybill verify</text>
+    <text x="24" y="488" class="p">❯ waybill verify</text>
   </g>
+
   <g class="g g11">
-    <text x="24" y="446" class="l">All checks passed. Every escrow seal recomputes; every token is accounted for.</text>
+    <text x="24" y="508" class="l">All checks passed. Every escrow seal recomputes;</text>
+    <text x="24" y="526" class="l">every metered token is accounted for.</text>
   </g>
+
   <g class="g g12">
-    <text x="24" y="470" class="u">waybill — bring receipts.</text>
-    <text x="776" y="470" text-anchor="end" class="d" font-size="11">the recipient can re-run this: export --pack</text>
+    <text x="24" y="560" class="u">waybill: bring receipts.</text>
+    <text x="776" y="560" text-anchor="end" class="d" font-size="11">the recipient can re-run this: export --pack</text>
   </g>
 </svg>

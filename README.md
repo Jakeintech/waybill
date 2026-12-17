@@ -27,7 +27,7 @@ machine and tells you where your tokens went and what they bought:
   which the person reading it can re-check offline.
 
 <p align="center">
-  <img src="assets/demo.svg" alt="waybill demo: initialize the ledger, sync it, ask what you did yesterday, build the token pitch, then verify — every number conservation-checked" width="800">
+  <img src="assets/demo.svg" alt="waybill demo: a standup with Yesterday, Today and Blockers, then where the tokens went, a token pitch, and verify confirming every metered token is accounted for" width="800">
 </p>
 
 ## Sixty seconds to your first receipt
