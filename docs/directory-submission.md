@@ -27,8 +27,29 @@ Next steps:
    shipped plugin there and nothing else (`scripts/package-plugin.sh`). The
    portal scans every file it is pointed at, and the tests, tooling and docs
    on `main` raise most of the refusals.
-3. Expect a name finding: "waybill" is close to the listed `waybill.ge`.
-   Appeal it or pick a distinct listing name.
+3. Appeal what is left. On the 2.5.1 package the validator gives 3 blocking
+   findings, all "Verified organizations only" (hooks, `bin/`, scripts), and 4
+   refusals: the name, the hook script it cannot follow (allowed once
+   Verified), and the two below, which are one false match.
+
+### Appeal text
+
+> **Name.** "Waybill" is the freight document this plugin is modeled on, and
+> has been its name since the first release. `waybill.ge`
+> (sepivip/waybill-claude-plugin) files e-waybills with Georgia's revenue
+> service: another product for other users. This repository dates from
+> 2026-08-17 and that one from 2026-09-25. Both listings show their publisher. If the
+> directory needs a distinct listing name, we will use one.
+>
+> **Credential findings (`bin/waybill.mjs`, `.claude-plugin/plugin.json`).**
+> The engine reads no credential. `${key}` in it is a JavaScript template
+> holding a ticket or grouping key, and the `github.com` URL is a regular
+> expression that parses issue links. The environment variables it reads are
+> `WAYBILL_HOME` and `CLAUDE_PLUGIN_ROOT`. It opens no network connection
+> itself. It asks the user's own `gh` and `acli` whether they are signed in,
+> and `gh` for the login name; it never asks either for a token. The Atlassian MCP server signs in through Claude Code's own OAuth flow and
+> is given nothing by the plugin. The source is in `src/`, and CI rebuilds
+> the bundle and compares it byte for byte.
 
 claude.ai and Cowork refuse any plugin with a `bin/` directory, so the listing
 would be for Claude Code. That costs nothing: waybill meters local Claude Code

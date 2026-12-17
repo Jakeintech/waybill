@@ -9,7 +9,7 @@ description: >
   another waybill skill (log, spend, sync, report, forecast) needs to read
   or write ledger data.
 metadata:
-  version: "2.5.0"
+  version: "2.5.1"
 ---
 
 # The Waybill Ledger

@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [2.5.1] - 2026-12-17
+
+Clears what the plugin directory's validator could be right about. No change
+to metering or to any number.
+
+### Changed
+- `plugin.json` no longer carries `network`, which neither Claude Code nor the
+  directory reads. What Waybill connects to is in the
+  [privacy policy](docs/privacy.md).
+- The sync skill's loop variable is `ISSUE`, since `$KEY` read as a secret and
+  held a ticket number. The README no longer chains a clone into a run.
+
 ## [2.5.0] - 2026-12-17
 
 Forked history counts once, and standup reads like a standup. Sessions

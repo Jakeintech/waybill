@@ -1,4 +1,4 @@
-# Validation — release gate (v2.5.0; earlier release evidence retained below)
+# Validation — release gate (v2.5.1; earlier release evidence retained below)
 
 ## Gate results (2026-12-17, macOS/Node 26; CI mirrors on Ubuntu/Node 24)
 
