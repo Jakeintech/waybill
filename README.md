@@ -1,11 +1,30 @@
-# Waybill
+<p align="center">
+  <img src=".claude-plugin/icon.png" alt="" width="112">
+</p>
 
-**Bring receipts.** Token accounting for AI-assisted work, as a
-[Claude Code](https://code.claude.com) plugin.
+<h1 align="center">Waybill</h1>
+
+<p align="center">
+  <b>Every AI token, itemized to the work it shipped.</b><br>
+  Token accounting for <a href="https://code.claude.com">Claude Code</a>. Local, deterministic, no account. Bring receipts.
+</p>
+
+<div align="center">
 
 [![CI](https://github.com/Jakeintech/waybill/actions/workflows/ci.yml/badge.svg)](https://github.com/Jakeintech/waybill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://code.claude.com/docs/en/plugins)
+
+</div>
+
+Waybill is a plugin that reads the session transcripts already on your
+machine and tells you where your tokens went and what they bought:
+
+- **"What did I do yesterday?"** A standup from your own commits, merged PRs
+  and sessions, repo by repo. No ticket keys needed.
+- **"Why is my bill like this?"** Spend by repo, story, model and cache tier.
+- **"Was it worth it?"** A one-page case with a receipt behind every number,
+  which the person reading it can re-check offline.
 
 <p align="center">
   <img src="assets/demo.svg" alt="waybill demo: initialize the ledger, sync it, ask what you did yesterday, build the token pitch, then verify — every number conservation-checked" width="800">

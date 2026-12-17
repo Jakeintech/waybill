@@ -1,14 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- waybill plugin icon: a torn receipt with the one highlighted line (docs/brand.md).
+  <!-- waybill icon: a torn receipt whose W is also a check mark (itemized,
+       verified), with the one highlighted line. Palette: docs/brand.md.
        Rendered to .claude-plugin/icon.png at 1024x1024. -->
-  <rect width="1024" height="1024" fill="#161514"/>
-  <path fill="#F7F2E7" d="M252 152h520v680l-52-48-52 48-52-48-52 48-52-48-52 48-52-48-52 48-52-48-52 48z"/>
-  <g fill="none" stroke="#161514" stroke-width="44" stroke-linecap="square" stroke-linejoin="miter">
-    <path d="M356 268l52 168 104-148 104 148 52-168"/>
-  </g>
-  <rect x="308" y="540" width="408" height="84" fill="#F0C674"/>
-  <rect x="340" y="568" width="196" height="28" fill="#161514"/>
-  <rect x="612" y="568" width="72" height="28" fill="#161514"/>
-  <rect x="340" y="680" width="132" height="24" fill="#6B655A"/>
-  <rect x="612" y="680" width="72" height="24" fill="#6B655A"/>
+  <rect width="1024" height="1024" fill="#F7F2E7"/>
+  <path fill="#161514" d="M212 132H812V890l-60-66-60 66-60-66-60 66-60-66-60 66-60-66-60 66-60-66-60 66z"/>
+  <rect x="284" y="212" width="256" height="92" fill="#F0C674"/>
+  <path fill="none" stroke="#F7F2E7" stroke-width="88" stroke-miterlimit="10" d="M308 456l100 198 100-136 82 136 134-268"/>
 </svg>

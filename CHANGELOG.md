@@ -25,6 +25,10 @@ build a verification pack. Sessions re-meter once on the next `mine --all`.
 - A byte-identical repeated event is counted once everywhere and reported as a
   warning. Two different events under one id are still an error.
 
+### Changed
+- New icon and social preview: a torn receipt whose W is also a check mark.
+  The README opens with what the plugin answers.
+
 ### Known limitations
 - **Some forks are still counted twice.** When Claude Code copies history into
   a new transcript and restamps it with the new session's id, nothing in that

@@ -90,10 +90,14 @@ The receipt **is** the design system:
 - Reports and social assets render as a thermal receipt: monospace type,
   perforated top/bottom edge, ITEMS / SUBTOTAL sections, and a footer line
   such as `EVIDENCE TIER: PRE-REGISTERED · RANGES NOT MIDPOINTS`.
-- Palette: paper cream background, ink black text, one audit-highlighter
-  accent (marker yellow) used sparingly for the number that matters.
-- Wordmark: lowercase monospace `waybill` with a perforation mark; the social
-  preview card is simply a receipt.
+- Palette: paper cream `#F7F2E7`, ink black `#161514`, one audit-highlighter
+  accent (marker yellow `#F0C674`) used sparingly for the thing that matters.
+- Icon: a torn receipt whose W is also a check mark (itemized, verified),
+  with one highlighted line. Source `assets/icon.svg`, rendered to
+  `.claude-plugin/icon.png`. Keep it on cream, never recolor it, and leave
+  the paper margin around it: it has to read at 20 px.
+- Wordmark: lowercase monospace `waybill`. The social preview is the icon, the
+  wordmark and one line, sized to be read in a 300 px chat thumbnail.
 - The demo GIF needs no narration if it ends on the receipt.
 
 ## Launch language

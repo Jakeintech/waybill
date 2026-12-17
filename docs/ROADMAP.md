@@ -294,10 +294,8 @@ ledgers individuals chose to publish.
       degrades to the full static transcript wherever animation doesn't
       run (2.1). A screen recording of a real session can replace it
       later; the slot is filled.
-- [ ] Social preview image set in repo settings — the asset is rendered
-      (`assets/social-preview.png`, 1280×640, from the demo's final
-      frame per [brand](brand.md)); uploading it in Settings → Social
-      preview is the one remaining owner click.
+- [x] Social preview image set in repo settings (`assets/social-preview.png`,
+      source beside it). Re-upload after any change: GitHub has no API for it.
 - [ ] Submit to **Anthropic's plugin directory** at
       <https://claude.ai/directory/manage> (paid claude.ai plan; pre-filled
       answers: [directory-submission](directory-submission.md)).
