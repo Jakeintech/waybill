@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,7 +21,7 @@ function cli(
   try {
     const stdout = execFileSync(process.execPath, [join(ROOT, "src", "cli", "main.ts"), ...args], {
       encoding: "utf8",
-      env: { ...process.env, WAYBILL_HOME: home, GITHUB_MCP_PAT: "", ...env },
+      env: { ...process.env, WAYBILL_HOME: home, ...env },
     });
     return { stdout, code: 0 };
   } catch (err) {
@@ -123,33 +123,31 @@ test("waybill init: fresh install auto-imports bundled pricing; refresh never ov
   }
 });
 
-test("waybill init: GITHUB_MCP_PAT guidance appears only when unset; summary lists configured vs needs-action", () => {
-  const home1 = mkdtempSync(join(tmpdir(), "wb-init-pat-unset-"));
-  const home2 = mkdtempSync(join(tmpdir(), "wb-init-pat-set-"));
+test("waybill init: a signed-in gh CLI is configured; its absence is an optional line, never a credential demand", () => {
+  const home1 = mkdtempSync(join(tmpdir(), "wb-init-gh-out-"));
+  const home2 = mkdtempSync(join(tmpdir(), "wb-init-gh-in-"));
+  const fakeBin = mkdtempSync(join(tmpdir(), "wb-fake-gh-"));
+  const withGh = (exit: number) => {
+    writeFileSync(join(fakeBin, "gh"), `#!/bin/sh\nexit ${exit}\n`, { mode: 0o755 });
+    return { PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` };
+  };
   try {
-    const unset = cli(home1, ["init", "--projects-dir", "/nonexistent-projects"], { GITHUB_MCP_PAT: "" });
-    assert.match(
-      unset.stdout,
-      // E-13: the ask is fine-grained read-only, never classic write scope.
-      /Export GITHUB_MCP_PAT in your shell profile.*fine-grained read-only PAT.*settings\/personal-access-tokens/,
-    );
-    assert.match(unset.stdout, /Needs action:/);
+    const out = cli(home1, ["init", "--projects-dir", "/nonexistent-projects"], withGh(1));
+    assert.match(out.stdout, /optional: sign in to the GitHub CLI/);
+    assert.doesNotMatch(out.stdout, /PAT/);
 
-    const set = cli(home2, ["init", "--projects-dir", "/nonexistent-projects"], { GITHUB_MCP_PAT: "ghp_test_token" });
-    assert.doesNotMatch(set.stdout, /Export GITHUB_MCP_PAT/);
-    assert.match(set.stdout, /GitHub MCP \(GITHUB_MCP_PAT set\)/);
-    assert.match(set.stdout, /Configured:/);
+    const signedIn = cli(home2, ["init", "--projects-dir", "/nonexistent-projects"], withGh(0));
+    assert.match(signedIn.stdout, /GitHub sync \(gh CLI signed in\)/);
+    assert.doesNotMatch(signedIn.stdout, /optional: sign in/);
 
-    const json = JSON.parse(cli(home2, ["init", "--projects-dir", "/nonexistent-projects", "--json"], { GITHUB_MCP_PAT: "ghp_test_token" }).stdout) as {
-      github_mcp_pat_set: boolean;
+    const json = JSON.parse(cli(home2, ["init", "--projects-dir", "/nonexistent-projects", "--json"], withGh(0)).stdout) as {
+      gh_cli_authenticated: boolean;
       configured: string[];
-      needs_action: string[];
     };
-    assert.equal(json.github_mcp_pat_set, true);
+    assert.equal(json.gh_cli_authenticated, true);
     assert.ok(json.configured.length > 0);
   } finally {
-    rmSync(home1, { recursive: true, force: true });
-    rmSync(home2, { recursive: true, force: true });
+    for (const d of [home1, home2, fakeBin]) rmSync(d, { recursive: true, force: true });
   }
 });
 

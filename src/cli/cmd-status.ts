@@ -108,9 +108,7 @@ export function runStatus(home: string, args: string[], json: boolean): number {
       resolveRate(config.pricing, u.model) !== null,
   ).length;
 
-  // MCP credential check — env only, no network: helps generate the
-  // credentials instead of leaving a red error in the plugin panel.
-  const githubPatSet = (process.env["GITHUB_MCP_PAT"] ?? "") !== "";
+  // Is the GitHub sync path usable? Asks the local gh CLI, nothing else.
   let ghCliAvailable = false;
   try {
     execFileSync("gh", ["auth", "status"], { stdio: ["ignore", "ignore", "ignore"], timeout: 5000 });
@@ -190,7 +188,6 @@ export function runStatus(home: string, args: string[], json: boolean): number {
     initialized,
     retention,
     mcp: {
-      github_pat_set: githubPatSet,
       gh_cli_authenticated: ghCliAvailable,
       acli_jira_authenticated: acliAuthenticated,
     },
@@ -320,22 +317,14 @@ export function runStatus(home: string, args: string[], json: boolean): number {
       "remote: none — this ledger lives on this machine only. Multi-machine setup: docs/multi-machine.md",
     );
   }
-  if (!githubPatSet) {
-    lines.push(
-      "mcp: GITHUB_MCP_PAT not set — the GitHub sync upgrade is inactive (everything else works).",
-    );
-    lines.push(
-      ghCliAvailable
-        ? '  You have an authenticated gh CLI — generate it from that:  export GITHUB_MCP_PAT="$(gh auth token)"'
-        : "  Generate a fine-grained read-only PAT at https://github.com/settings/personal-access-tokens and:  export GITHUB_MCP_PAT=github_pat_…",
-    );
-    lines.push("  (Atlassian needs no token — run /mcp in Claude Code and complete its OAuth.)");
+  if (!ghCliAvailable) {
+    lines.push("github: gh CLI not signed in; PR syncs are off (everything else works). Optional: gh auth login");
   }
   if (config.tracker.kind === "jira") {
     lines.push(
       acliAuthenticated
         ? "tracker: acli (Atlassian CLI) authenticated — Jira syncs fetch through it (light payloads; the Atlassian MCP is not needed)."
-        : "tracker: acli (Atlassian CLI) not detected — Jira syncs use the Atlassian MCP. Lighter: install acli (developer.atlassian.com/cloud/acli) and run: acli jira auth login --web",
+        : "tracker: acli (Atlassian CLI) not detected — Jira syncs use the Atlassian MCP (run /mcp and sign in). Lighter: install acli (developer.atlassian.com/cloud/acli) and run: acli jira auth login --web",
     );
   }
   if (data.next.length > 0) lines.push(`next: ${data.next.join(" · ")}`);

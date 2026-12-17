@@ -759,7 +759,7 @@ function isPlausibleTrackerKey(key, projectKeys) {
 import { existsSync as existsSync3 } from "node:fs";
 var FIELD_SEP = "";
 var RECORD_SEP = "";
-function gitLogRaw(path, sinceIso, untilIso) {
+function gitLogRaw(path, sinceIso, untilIso, revs = []) {
   return execFileSync2(
     "git",
     [
@@ -769,7 +769,8 @@ function gitLogRaw(path, sinceIso, untilIso) {
       `--since=${sinceIso}`,
       ...untilIso !== void 0 ? [`--until=${untilIso}`] : [],
       "--date=iso-strict",
-      "--pretty=format:%H%x1f%ae%x1f%ad%x1f%cd%x1f%P%x1f%D%x1f%s%x1f%b%x1e"
+      "--pretty=format:%H%x1f%ae%x1f%ad%x1f%cd%x1f%P%x1f%D%x1f%s%x1f%b%x1e",
+      ...revs
     ],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3e4, maxBuffer: 64 * 1024 * 1024 }
   );
@@ -2621,13 +2622,14 @@ function manifestData(ledgerEvents, usageEvents, config, nowIso2) {
 }
 
 // src/projections/standup.ts
+var COMMIT_LOG_MAX = 25;
 function inWindow3(ts, w) {
   return inWindow(ts, w.from, w.to);
 }
 function totalTokens3(t) {
   return t.input + t.output + t.cache_read + t.cache_creation;
 }
-function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, config, window, label = null) {
+function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, config, window, label = null, commits = null) {
   const usage = authoritative(usageEvents).filter(
     (u) => u.kind === "usage" && inWindow3(u.ts, window) && totalTokens3(u.tokens) > 0
   );
@@ -2650,6 +2652,17 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
   for (const e of authEntries) {
     if (e.tracker_key !== null) titleByKey.set(e.tracker_key, e.title);
   }
+  const repoBySession = /* @__PURE__ */ new Map();
+  for (const s of authoritative(sessionEvents)) {
+    if (s.kind === "session") repoBySession.set(s.session_id, s.repo);
+  }
+  const byRepo = /* @__PURE__ */ new Map();
+  const repoRow = (repo) => {
+    const row = byRepo.get(repo) ?? { tokens: 0, sessions: /* @__PURE__ */ new Set(), turns: /* @__PURE__ */ new Set(), commits: [] };
+    byRepo.set(repo, row);
+    return row;
+  };
+  const windowTurns = /* @__PURE__ */ new Set();
   const byAccount = /* @__PURE__ */ new Map();
   const totals = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
   let cost = null;
@@ -2675,7 +2688,27 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
     acc.sessions.add(rootSessionId(u.session_id));
     if (u.ts > acc.last_ts) acc.last_ts = u.ts;
     byAccount.set(u.attribution.account, acc);
+    const root = rootSessionId(u.session_id);
+    const row = repoRow(u.repo ?? repoBySession.get(root) ?? null);
+    row.tokens += totalTokens3(u.tokens);
+    row.sessions.add(root);
+    if (root === u.session_id) {
+      const turn = `${root}|${u.turn.index}`;
+      row.turns.add(turn);
+      windowTurns.add(turn);
+    }
   }
+  for (const c of commits?.commits ?? []) repoRow(c.repo).commits.push(c);
+  const worked = [...byRepo.entries()].map(([repo, r]) => ({
+    repo,
+    tokens: r.tokens,
+    sessions: r.sessions.size,
+    turns: r.turns.size,
+    commit_count: r.commits.length,
+    commit_log: r.commits.slice(-COMMIT_LOG_MAX).map(({ sha, subject, ts }) => ({ sha, subject, ts }))
+  })).sort(
+    (a, b) => b.tokens - a.tokens || b.commit_count - a.commit_count || ((a.repo ?? "") < (b.repo ?? "") ? -1 : 1)
+  );
   const allShippedKeys = new Set(
     effectiveShipped(ledgerEvents).map((s) => s.entry.tracker_key).filter((k) => k !== null)
   );
@@ -2714,17 +2747,13 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
     if (s.kind !== "session") return false;
     return (window.from === null || inWindow3(s.last_ts, { from: window.from, to: null })) && (window.to === null || inWindow3(s.first_ts, { from: null, to: window.to }));
   });
-  const repos = [];
+  const repos = [...byRepo.keys()].filter((r) => r !== null);
   const branches = [];
-  let turns = 0;
   let rootCount = 0;
   for (const s of receipts) {
     if (s.repo !== null && !repos.includes(s.repo)) repos.push(s.repo);
-    for (const b of s.branches) if (!branches.includes(b)) branches.push(b);
-    if (rootSessionId(s.session_id) === s.session_id) {
-      rootCount += 1;
-      turns += s.turns;
-    }
+    for (const b of s.branches) if (b !== "HEAD" && !branches.includes(b)) branches.push(b);
+    if (rootSessionId(s.session_id) === s.session_id) rootCount += 1;
   }
   repos.sort();
   branches.sort();
@@ -2735,8 +2764,10 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
     window: { from: window.from ?? "", to: window.to ?? "", label },
     shipped,
     progressed,
+    worked,
+    commit_coverage: { read: commits !== null, dirs_missing: commits?.dirs_missing ?? 0 },
     opened,
-    session_summary: { count: rootCount, repos, branches, turns },
+    session_summary: { count: rootCount, repos, branches, turns: windowTurns.size },
     tokens: {
       total,
       totals,
@@ -2747,7 +2778,10 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
     },
     waste,
     attention: {
-      inbox_open: countOpenAmbiguities(exceptionEvents),
+      // The window's own open items; the all-time backlog is `status`'s.
+      inbox_open: countOpenAmbiguities(
+        exceptionEvents.filter((e) => e.kind !== "ambiguity" || inWindow3(e.ts, window))
+      ),
       unattributed_tokens: unattributed,
       unattributed_pct: total > 0 ? Math.round(unattributed / total * 1e3) / 10 : 0
     }
@@ -2761,9 +2795,21 @@ function localDayWindow(base, offsetDays) {
     to: new Date(end.getTime() - 1).toISOString()
   };
 }
+function localDay(date, flag) {
+  const [y, m, d] = date.split("-").map(Number);
+  const base = new Date(y, m - 1, d);
+  if (base.getFullYear() !== y || base.getMonth() !== m - 1 || base.getDate() !== d) {
+    throw new Error(`${flag} is not a real calendar date: ${date}`);
+  }
+  return base;
+}
 function resolveStandupWindow(args, now) {
   if (args.from !== null || args.to !== null) {
-    return { window: normalizeWindow(args.from, args.to), label: null };
+    const bound = (v, flag, edge) => v !== null && /^\d{4}-\d{2}-\d{2}$/.test(v) ? localDayWindow(localDay(v, flag), 0)[edge] : v;
+    return {
+      window: normalizeWindow(bound(args.from, "--from", "from"), bound(args.to, "--to", "to")),
+      label: null
+    };
   }
   if (args.days !== null) {
     if (!Number.isFinite(args.days) || args.days <= 0 || !Number.isInteger(args.days)) {
@@ -2781,15 +2827,18 @@ function resolveStandupWindow(args, now) {
     const w2 = localDayWindow(now, date === "yesterday" ? -1 : 0);
     return { window: w2, label: date };
   }
+  if (date === "last-workday") {
+    let back = 1;
+    while ([0, 6].includes(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getDay())) back += 1;
+    return {
+      window: { from: localDayWindow(now, -back).from, to: localDayWindow(now, -1).to },
+      label: "since last workday"
+    };
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error(`--date must be yesterday, today, or YYYY-MM-DD (got: ${date})`);
+    throw new Error(`--date must be yesterday, today, last-workday, or YYYY-MM-DD (got: ${date})`);
   }
-  const [y, m, d] = date.split("-").map(Number);
-  const base = new Date(y, m - 1, d);
-  if (base.getFullYear() !== y || base.getMonth() !== m - 1 || base.getDate() !== d) {
-    throw new Error(`--date is not a real calendar date: ${date}`);
-  }
-  const w = localDayWindow(base, 0);
+  const w = localDayWindow(localDay(date, "--date"), 0);
   return { window: w, label: date };
 }
 
@@ -3077,7 +3126,7 @@ function runPricingImport(home, config, rest, json) {
 }
 
 // src/cli/cmd-init.ts
-var GITHUB_PAT_MESSAGE = 'Export GITHUB_MCP_PAT in your shell profile (easiest: "$(gh auth token)"). Or mint a fine-grained read-only PAT (repository contents + pull requests, read-only) at https://github.com/settings/personal-access-tokens';
+var GITHUB_CLI_MESSAGE = "optional: sign in to the GitHub CLI (gh auth login) so syncs can read your own merged PRs; everything else works without it";
 function git(home, args) {
   execFileSync4("git", ["-C", home, ...args], {
     stdio: ["ignore", "ignore", "ignore"],
@@ -3209,7 +3258,7 @@ function runInit(home, args, json) {
     }
   }
   const retention = checkRetention(claudeSettings);
-  const githubPatSet = (process.env["GITHUB_MCP_PAT"] ?? "") !== "";
+  const ghAuthenticated = tryExec("gh", ["auth", "status"]) !== null;
   let bundledPricingVersion = null;
   try {
     bundledPricingVersion = loadPricingBundle().last_updated;
@@ -3222,7 +3271,7 @@ function runInit(home, args, json) {
     config.git.repos.length > 0 ? `repo scope (${config.git.repos.join(", ")})` : null,
     pricing && pricing.imported.length > 0 ? `pricing (${pricing.imported.length} bundled Anthropic model(s), version ${pricing.version})` : config.pricing.version !== null ? `pricing (${config.pricing.version === bundledPricingVersion ? "bundled Anthropic rates" : "custom"}, version ${config.pricing.version}, ${Object.keys(config.pricing.models).length} model(s))` : null,
     retention.warning === null && retention.recommendation === null ? `transcript retention (${retention.effective})` : null,
-    githubPatSet ? "GitHub MCP (GITHUB_MCP_PAT set)" : null
+    ghAuthenticated ? "GitHub sync (gh CLI signed in)" : null
   ].filter((line) => line !== null);
   const needsAction = [
     identity.git_emails.length === 0 ? "no git user.email found \u2014 set one so sessions attribute to you" : null,
@@ -3230,7 +3279,7 @@ function runInit(home, args, json) {
     retention.recommendation,
     // Never claim costs work when no rate can price anything.
     config.pricing.version === null || Object.keys(config.pricing.models).length === 0 ? "no pricing configured \u2014 costs stay tokens-only; run: waybill pricing import" : null,
-    !githubPatSet ? GITHUB_PAT_MESSAGE : null
+    !ghAuthenticated ? GITHUB_CLI_MESSAGE : null
   ].filter((line) => line !== null);
   const result = {
     home,
@@ -3240,7 +3289,7 @@ function runInit(home, args, json) {
     identity: { git_emails: identity.git_emails, github_login: identity.github_login },
     retention,
     pricing: pricing ?? { imported: [], unknown: [], version: config.pricing.version },
-    github_mcp_pat_set: githubPatSet,
+    gh_cli_authenticated: ghAuthenticated,
     configured,
     needs_action: needsAction
   };
@@ -4048,7 +4097,7 @@ import { join as join13 } from "node:path";
 
 // src/report/redaction.ts
 var SESSION_KEYS = /* @__PURE__ */ new Set(["session_id", "transcript_path", "cwd", "sessions"]);
-var EXTERNAL_DROP = /* @__PURE__ */ new Set(["title", "prs", "url", "urls", "deploy", "notes", "branches"]);
+var EXTERNAL_DROP = /* @__PURE__ */ new Set(["title", "prs", "url", "urls", "deploy", "notes", "branches", "commit_log"]);
 function collectStrings(value, field, into) {
   if (value === null || typeof value !== "object") return;
   if (Array.isArray(value)) {
@@ -4628,7 +4677,6 @@ function runStatus(home, args, json) {
   const repriceable = counted.filter(
     (u) => u.cost_usd === null && u.model !== "unknown" && !gapSessions.has(u.session_id) && resolveRate(config.pricing, u.model) !== null
   ).length;
-  const githubPatSet = (process.env["GITHUB_MCP_PAT"] ?? "") !== "";
   let ghCliAvailable = false;
   try {
     execFileSync6("gh", ["auth", "status"], { stdio: ["ignore", "ignore", "ignore"], timeout: 5e3 });
@@ -4692,7 +4740,6 @@ function runStatus(home, args, json) {
     initialized,
     retention,
     mcp: {
-      github_pat_set: githubPatSet,
       gh_cli_authenticated: ghCliAvailable,
       acli_jira_authenticated: acliAuthenticated
     },
@@ -4783,23 +4830,95 @@ function runStatus(home, args, json) {
       "remote: none \u2014 this ledger lives on this machine only. Multi-machine setup: docs/multi-machine.md"
     );
   }
-  if (!githubPatSet) {
-    lines.push(
-      "mcp: GITHUB_MCP_PAT not set \u2014 the GitHub sync upgrade is inactive (everything else works)."
-    );
-    lines.push(
-      ghCliAvailable ? '  You have an authenticated gh CLI \u2014 generate it from that:  export GITHUB_MCP_PAT="$(gh auth token)"' : "  Generate a fine-grained read-only PAT at https://github.com/settings/personal-access-tokens and:  export GITHUB_MCP_PAT=github_pat_\u2026"
-    );
-    lines.push("  (Atlassian needs no token \u2014 run /mcp in Claude Code and complete its OAuth.)");
+  if (!ghCliAvailable) {
+    lines.push("github: gh CLI not signed in; PR syncs are off (everything else works). Optional: gh auth login");
   }
   if (config.tracker.kind === "jira") {
     lines.push(
-      acliAuthenticated ? "tracker: acli (Atlassian CLI) authenticated \u2014 Jira syncs fetch through it (light payloads; the Atlassian MCP is not needed)." : "tracker: acli (Atlassian CLI) not detected \u2014 Jira syncs use the Atlassian MCP. Lighter: install acli (developer.atlassian.com/cloud/acli) and run: acli jira auth login --web"
+      acliAuthenticated ? "tracker: acli (Atlassian CLI) authenticated \u2014 Jira syncs fetch through it (light payloads; the Atlassian MCP is not needed)." : "tracker: acli (Atlassian CLI) not detected \u2014 Jira syncs use the Atlassian MCP (run /mcp and sign in). Lighter: install acli (developer.atlassian.com/cloud/acli) and run: acli jira auth login --web"
     );
   }
   if (data.next.length > 0) lines.push(`next: ${data.next.join(" \xB7 ")}`);
   process.stdout.write(lines.join("\n") + "\n");
   return findings === null || splitFindings(findings).errors.length === 0 ? 0 : 1;
+}
+
+// src/gitlocal/window-commits.ts
+import { execFileSync as execFileSync7 } from "node:child_process";
+import { existsSync as existsSync13 } from "node:fs";
+import { dirname as dirname2 } from "node:path";
+function commonGitDir(dir) {
+  try {
+    return execFileSync7("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5e3
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+function nearestExisting(dir) {
+  let cur = dir;
+  while (!existsSync13(cur) && dirname2(cur) !== cur) cur = dirname2(cur);
+  return cur;
+}
+function isMine(email, identity) {
+  const e = email.toLowerCase();
+  if (identity.emails.some((m) => m.toLowerCase() === e)) return true;
+  const login = identity.githubLogin?.toLowerCase();
+  if (!login) return false;
+  return e.replace(/^\d+\+/, "") === `${login}@users.noreply.github.com`;
+}
+var PR_SUFFIX = / \(#\d+\)$/;
+function collapse(commits) {
+  const squashed = new Set(
+    commits.filter((c) => PR_SUFFIX.test(c.subject)).map((c) => c.subject.replace(PR_SUFFIX, ""))
+  );
+  const seen = /* @__PURE__ */ new Set();
+  return commits.filter((c) => {
+    if (squashed.has(c.subject)) return false;
+    const key = `${c.author_date}\0${c.subject}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function commitsInWindow(dirs, identity, window) {
+  const result = { commits: [], dirs_missing: 0 };
+  const repos = /* @__PURE__ */ new Map();
+  for (const dir of [...new Set(dirs)].sort()) {
+    const at = nearestExisting(dir);
+    const common = commonGitDir(at);
+    if (common === null) {
+      if (at !== dir) result.dirs_missing += 1;
+    } else if (!repos.has(common)) repos.set(common, at);
+  }
+  const pooled = /* @__PURE__ */ new Map();
+  for (const [common, dir] of repos) {
+    let log;
+    try {
+      log = parseGitLog(
+        gitLogRaw(dir, window.from ?? "1970-01-01T00:00:00Z", void 0, ["--exclude=refs/stash", "--all"])
+      );
+    } catch {
+      continue;
+    }
+    const repo = repoFromCwd(dir);
+    const mine = log.filter(
+      (c) => c.parents <= 1 && isMine(c.author_email, identity) && inWindow(c.author_date, window.from, window.to)
+    );
+    const pool = pooled.get(repo ?? common) ?? { repo, commits: [] };
+    pool.commits.push(...mine);
+    pooled.set(repo ?? common, pool);
+  }
+  for (const { repo, commits } of pooled.values()) {
+    for (const c of collapse(commits)) {
+      result.commits.push({ repo, sha: c.sha, subject: c.subject, ts: new Date(c.author_date).toISOString() });
+    }
+  }
+  result.commits.sort((a, b) => compareInstants(a.ts, b.ts) || (a.sha < b.sha ? -1 : 1));
+  return result;
 }
 
 // src/projections/untracked.ts
@@ -5052,7 +5171,15 @@ function runQuery(home, args) {
         return 2;
       }
       const sessions = readEvents(home, "sessions");
-      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label);
+      const { from: wFrom, to: wTo } = resolved.window;
+      const dirs = authoritative(sessions).filter((s) => s.kind === "session" && inWindow(s.last_ts, wFrom, null) && inWindow(s.first_ts, null, wTo)).flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : []));
+      const identity = loadIdentity(home);
+      const commits = commitsInWindow(
+        dirs,
+        { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null },
+        resolved.window
+      );
+      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label, commits);
       break;
     }
     default:
@@ -5068,15 +5195,15 @@ function runQuery(home, args) {
 }
 
 // src/cli/cmd-resolve.ts
-import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync13 } from "node:fs";
+import { execFileSync as execFileSync8 } from "node:child_process";
+import { existsSync as existsSync14 } from "node:fs";
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 function commitLedger2(home, message) {
   try {
-    execFileSync7("git", ["-C", home, "add", "-A"], { stdio: ["ignore", "ignore", "ignore"], timeout: 15e3 });
-    execFileSync7("git", ["-C", home, "commit", "-m", message], {
+    execFileSync8("git", ["-C", home, "add", "-A"], { stdio: ["ignore", "ignore", "ignore"], timeout: 15e3 });
+    execFileSync8("git", ["-C", home, "commit", "-m", message], {
       stdio: ["ignore", "ignore", "ignore"],
       timeout: 15e3
     });
@@ -5188,7 +5315,7 @@ function runResolve(home, args, json) {
   }
   const checkpoint = loadState(home).sessions[ambiguity.session_id];
   const transcriptPath = checkpoint?.transcript_path ?? authoritative(readEvents(home, "sessions")).find((s) => s.kind === "session" && s.session_id === ambiguity.session_id)?.transcript_path ?? null;
-  if (transcriptPath && existsSync13(transcriptPath)) {
+  if (transcriptPath && existsSync14(transcriptPath)) {
     if (acquireLock(home)) {
       try {
         const result = meterFile(home, transcriptPath, null, true);
@@ -5224,7 +5351,7 @@ function runResolve(home, args, json) {
 }
 
 // src/cli/cmd-sync-plan.ts
-import { execFileSync as execFileSync8 } from "node:child_process";
+import { execFileSync as execFileSync9 } from "node:child_process";
 import { readFileSync as readFileSync15 } from "node:fs";
 
 // src/adapters/contract.ts
@@ -5318,16 +5445,35 @@ function points(fields, ctx) {
   }
   return null;
 }
+function issuesOf(raw) {
+  const list = Array.isArray(raw) ? raw : raw?.issues;
+  if (!Array.isArray(list)) {
+    throw new Error(
+      "unrecognized Jira payload: expected an array of issues or {issues: [...]}; nothing was synced. Save the search tool's JSON result itself, not the message around it"
+    );
+  }
+  return list;
+}
+function fieldsOf(issue, key) {
+  const fields = issue.fields;
+  if (fields === null || typeof fields !== "object") {
+    throw new Error(
+      `unrecognized Jira payload: ${key} has no fields object; nothing was synced. Request the fields the sync skill lists and save the result unflattened`
+    );
+  }
+  const custom = fields["customFields"];
+  return custom !== null && typeof custom === "object" && !Array.isArray(custom) ? { ...custom, ...fields } : fields;
+}
 var jiraAdapter = {
   kind: "jira",
   normalizeItems(raw, ctx) {
-    const issues = Array.isArray(raw) ? raw : raw?.issues ?? [];
+    const issues = issuesOf(raw);
     const out = [];
     const keyRe = new RegExp(`^(?:${ctx.keyPattern})$`);
     for (const issue of issues) {
       const key = str(issue.key);
       if (!key || !keyRe.test(key)) continue;
-      const fields = issue.fields ?? {};
+      const fields = fieldsOf(issue, key);
       const assignee = str(
         fields["assignee"]?.["accountId"]
       );
@@ -5981,8 +6127,8 @@ function runSyncPlan(home, args) {
     config.last_sync = plan2.generated_at;
     saveConfig(home, config);
     try {
-      execFileSync8("git", ["-C", home, "add", "-A"], { stdio: ["ignore", "ignore", "ignore"], timeout: 15e3 });
-      execFileSync8("git", ["-C", home, "commit", "-m", `sync: ${events.length} entr${events.length === 1 ? "y" : "ies"} applied`], {
+      execFileSync9("git", ["-C", home, "add", "-A"], { stdio: ["ignore", "ignore", "ignore"], timeout: 15e3 });
+      execFileSync9("git", ["-C", home, "commit", "-m", `sync: ${events.length} entr${events.length === 1 ? "y" : "ies"} applied`], {
         stdio: ["ignore", "ignore", "ignore"],
         timeout: 15e3
       });
@@ -6077,7 +6223,9 @@ Commands:
                 volume by cache tier, effective vs list cost, derived)
                 | report | forecast | story <KEY> | inbox
                 | standup ("what did I do" digest \u2014 default window: yesterday;
-                --date yesterday|today|YYYY-MM-DD or --days <n>, local-calendar)
+                --date yesterday|today|last-workday|YYYY-MM-DD or --days <n>,
+                local-calendar; work by repo plus your own commits, read from
+                local git, so it answers without tracker keys)
                 | untracked (salvage clustering: spend with no receipt behind it)
                 | manifest (open work, open spend, age; --now injectable)
                 [--from <date|iso>] [--to <date|iso>] [--audience self|internal|external]

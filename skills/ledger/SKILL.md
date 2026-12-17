@@ -82,7 +82,7 @@ When the user asks to initialize or set up the ledger:
    `identity.json` from `git config` (plus `gh` login if already
    authenticated — never start an auth flow), seeds the repo scope from the
    current repo, auto-imports bundled Anthropic list-price rates (so USD
-   costs appear from day one), checks whether `GITHUB_MCP_PAT` is set,
+   costs appear from day one), checks whether the gh CLI is signed in,
    reports the transcript-retention setting, and meters every existing
    Claude Code transcript — subagent transcripts included — so the first
    receipt carries real token totals. Months of history can take a minute;
@@ -92,8 +92,8 @@ When the user asks to initialize or set up the ledger:
    "Needs action" report. Pricing auto-imports whenever the rate table is
    empty (fresh install or an upgrade from a pre-rates version); it never
    overwrites a rate set by hand. If init printed a re-price hint
-   (`waybill meter --all`) or `GITHUB_MCP_PAT` instructions, relay them
-   exactly.
+   (`waybill meter --all`), relay it exactly. Lines marked "optional" are
+   optional: never present them as a setup step the user still owes.
 3. Relay the retention result: if `cleanupPeriodDays` is 0, warn that
    transcripts are deleted immediately and metering will only cover sessions
    mined before deletion; otherwise recommend raising it (e.g. 99999) so
