@@ -71,11 +71,15 @@ export function manifestData(
     let cur: LedgerEntry | PinEntry | undefined = entry;
     const seen = new Set<string>();
     let openedTs = entry.ts;
+    let isWork = true;
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
+      // An unpin is a correction too, but of a pin: there is no item in it.
+      if (cur.kind === "pin") isWork = false;
       openedTs = cur.ts;
       cur = cur.supersedes !== null ? byId.get(cur.supersedes) : undefined;
     }
+    if (!isWork) continue;
     const spend = entry.tracker_key !== null ? spendByKey.get(entry.tracker_key) : undefined;
     const lastActivity = spend?.last ?? null;
     const idleDays = lastActivity !== null ? wholeDays(lastActivity, nowIso) : null;

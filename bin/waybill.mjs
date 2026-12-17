@@ -2893,11 +2893,14 @@ function manifestData(ledgerEvents, usageEvents, config, nowIso2) {
     let cur = entry;
     const seen = /* @__PURE__ */ new Set();
     let openedTs = entry.ts;
+    let isWork = true;
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
+      if (cur.kind === "pin") isWork = false;
       openedTs = cur.ts;
       cur = cur.supersedes !== null ? byId.get(cur.supersedes) : void 0;
     }
+    if (!isWork) continue;
     const spend = entry.tracker_key !== null ? spendByKey.get(entry.tracker_key) : void 0;
     const lastActivity = spend?.last ?? null;
     const idleDays = lastActivity !== null ? wholeDays(lastActivity, nowIso2) : null;
@@ -3088,6 +3091,40 @@ function standupData(ledgerEvents, usageEvents, sessionEvents, exceptionEvents, 
       unattributed_pct: total > 0 ? Math.round(unattributed / total * 1e3) / 10 : 0
     }
   };
+}
+function windowAfter(window, now) {
+  if (window.to === null || Date.parse(window.to) >= now.getTime()) return null;
+  return { from: new Date(Date.parse(window.to) + 1).toISOString(), to: now.toISOString() };
+}
+function standupNext(ledgerEvents, usageEvents, sessionEvents, config, window, label, now, commits = null) {
+  const after = windowAfter(window, now);
+  return {
+    headings: { date: dayName(now), window: windowHeading(window, label, now) },
+    started: after ? standupData(ledgerEvents, usageEvents, sessionEvents, [], config, after, null, commits).worked : [],
+    open: manifestData(ledgerEvents, usageEvents, config, now.toISOString()).open_items.map(({ tracker_key, title, last_activity, opened_ts, sitting }) => ({
+      row: { tracker_key, title, last_activity, sitting },
+      at: Date.parse(last_activity ?? opened_ts)
+    })).sort((a, b) => b.at - a.at).map(({ row }) => row)
+  };
+}
+var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function dayName(d) {
+  return `${WEEKDAYS[d.getDay()].slice(0, 3)} ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+function windowHeading(window, label, now) {
+  const days = /^last (\d+) day/.exec(label ?? "");
+  if (days) return days[1] === "1" ? "Today" : `Last ${days[1]} days`;
+  const from = window.from !== null ? dayName(new Date(window.from)) : null;
+  const to = window.to !== null ? dayName(new Date(window.to)) : null;
+  if (from === null) return to === null ? "All time" : `Up to ${to}`;
+  if (to === null) return `Since ${from}`;
+  if (from === to) {
+    if (from === dayName(now)) return "Today";
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return window.from === localDayWindow(yesterday, 0).from ? "Yesterday" : from;
+  }
+  return label === "since last workday" ? `Since ${WEEKDAYS[new Date(window.from).getDay()]}` : `${from} to ${to}`;
 }
 function localDayWindow(base, offsetDays) {
   const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetDays, 0, 0, 0, 0);
@@ -5458,11 +5495,12 @@ function runQuery(home, args) {
       break;
     }
     case "standup": {
+      const clock = now !== null ? new Date(now) : /* @__PURE__ */ new Date();
       let resolved;
       try {
         resolved = resolveStandupWindow(
           { date, days: days !== null ? Number(days) : null, from, to },
-          now !== null ? new Date(now) : /* @__PURE__ */ new Date()
+          clock
         );
       } catch (err) {
         process.stderr.write(`waybill query standup: ${err.message}
@@ -5470,15 +5508,19 @@ function runQuery(home, args) {
         return 2;
       }
       const sessions = readEvents(home, "sessions");
-      const { from: wFrom, to: wTo } = resolved.window;
-      const dirs = authoritative(sessions).filter((s) => s.kind === "session" && inWindow(s.last_ts, wFrom, null) && inWindow(s.first_ts, null, wTo)).flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : []));
       const identity = loadIdentity(home);
-      const commits = commitsInWindow(
-        dirs,
-        { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null },
-        resolved.window
+      const me = { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null };
+      const commitsFor = (w2) => commitsInWindow(
+        authoritative(sessions).filter((s) => s.kind === "session" && inWindow(s.last_ts, w2.from, null) && inWindow(s.first_ts, null, w2.to)).flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : [])),
+        me,
+        w2
       );
-      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label, commits);
+      const { window: w, label } = resolved;
+      const after = windowAfter(w, clock);
+      payload = {
+        ...standupData(ledger, usage, sessions, exceptions, config, w, label, commitsFor(w)),
+        next: standupNext(ledger, usage, sessions, config, w, label, clock, after && commitsFor(after))
+      };
       break;
     }
     default:
@@ -6502,7 +6544,7 @@ function runSyncPlan(home, args) {
 }
 
 // src/cli/main.ts
-var ENGINE_VERSION = true ? "2.4.1" : "dev";
+var ENGINE_VERSION = true ? "2.5.0" : "dev";
 var USAGE = `waybill \u2014 token accounting for AI-assisted work. Bring receipts.
 
 Usage: waybill <command> [options]

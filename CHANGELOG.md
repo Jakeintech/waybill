@@ -5,6 +5,40 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [2.5.0] - 2026-12-17
+
+Forked history counts once, and standup reads like a standup. Sessions
+re-meter once on the next `mine --all`, and totals go down wherever you
+forked a conversation or a subagent. Minor: `query standup` gains a `next`
+block and `verify` a warning, both additive.
+
+### Fixed
+- **Copied history was counted again in every fork.** A forked session, or a
+  forked subagent, starts with its parent's responses restamped as its own.
+  Each response now counts once, for the session that made it, whatever order
+  the transcripts are metered in. On the maintainer's ledger this removes
+  1.45 B of 92.2 B tokens (1.6%), and what is left matches an independent
+  count of distinct responses on disk to 0.004%. 2.4.1 disclosed this for
+  forked sessions; forked subagents were close to half of it.
+- An unpin no longer shows up as an untitled open item in `query manifest`,
+  `status` and the dashboard.
+
+### Changed
+- **Standup is a standup**: Yesterday, Today and Blockers, at most five short
+  bullets a section, ready to paste. Today comes from open pull requests,
+  work already started and open entries; blockers are pull requests with
+  failing checks, requested changes, a missing review or a conflict. No
+  token counts unless you ask.
+- `query standup` returns `next`: headings in your own calendar, work started
+  since the window, and open entries.
+
+### Added
+- `verify` warns (`shared_history`) when two sessions still count the same
+  response. That happens only where it was counted before this release and the
+  transcripts are gone, so it cannot be recomputed.
+- `scripts/package-plugin.sh` writes just the shipped plugin to a folder, and
+  each release publishes it to the `directory` branch.
+
 ## [2.4.1] - 2026-12-17
 
 Three faults that made a real ledger fail its own `verify`, and so refuse to

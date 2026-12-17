@@ -944,3 +944,41 @@ right and the meter was wrong: nothing in `verify` was loosened to make the
 two sessions pass. The remaining double count (copies restamped with the new
 id) is disclosed in the changelog with its measured size, not left for a user
 to find.
+
+## 2026-12-17 — A response belongs to the session that made it (2.5.0)
+
+**Question.** Forks copy their parent's history and restamp it with their own
+id, so nothing in the file marks a copy. Which session should count it?
+
+**Choice.** The message id names one API response, so it is the unit that
+counts once. Of the transcripts holding one, the owner is the one that is not
+a forked subagent (Claude Code's `.meta.json` says which are, and how deep),
+then the one whose first line is earliest, then the lower session id. A
+machine-local index, `rollups/message-index.jsonl`, records what each
+transcript holds; when a new transcript changes an owner, the sessions
+affected are metered again in the same run. Copied responses keep their place
+in the turn order and their ticket evidence, but carry no tokens or waste.
+
+**Rationale.** "First metered wins" would have been simpler, and would have
+made the ledger depend on which session ended first. The rule reads only the
+transcripts, so any order gives the same totals. The exception is a deleted
+transcript: what it counted cannot be recomputed, so it keeps it, and
+`verify` warns where two such sessions overlap. Two restamped copies of an
+original that is itself gone can tie on everything but the id: the total is
+right, and which copy gets it is arbitrary. The index is a cache and not a
+stream because it can be rebuilt from the transcripts.
+
+## 2026-12-17 — Standup is a template, not a digest (2.5.0)
+
+**Question.** The digest was accurate and nobody would paste it: long bullets,
+commit counts, no plan, no blockers.
+
+**Choice.** Three headings and hard limits (12 words, five bullets). The
+engine adds `next`, so Today comes from records (started since the window,
+open entries) and the skill adds the user's own pull requests for what is
+ready, failing or waiting. The plan is labeled a guess, outside the template.
+
+**Rationale.** Blockers used to be left for the user because the ledger
+cannot know them. The user's open pull requests can: a failing check is a
+fact. Headings are resolved in the engine because turning UTC bounds back
+into "Friday" is day math, which skills do not do.

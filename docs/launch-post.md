@@ -103,14 +103,15 @@ still carrying the old session's id. The meter trusted the first id it saw
 and filed the whole file under the wrong session. Two other bugs turned up on
 the way: re-metering forgot the repo of any work whose folder had since been
 deleted (62.6% of my tokens had no repo; now 7.2%), and two sessions ending
-in the same second could both take the writer lock. All fixed in 2.4.1, and
-the ledger verifies clean.
+in the same second could both take the writer lock.
 
-One is still open, and you should know it before you trust the total. Some
-forks restamp the copied history with the new id, and nothing in the file
-marks it as a copy. On my ledger that counts 1.8% of tokens twice. `verify`
-cannot see it, because each session agrees with its own transcript. It is in
-the changelog, with the number, and it is next.
+Fixing that turned up something `verify` could not see. Some forks restamp
+the copied history with their own id, so each session agrees with its own
+transcript and the same response is counted in both. Forked subagents do it
+too. Every API response has one id, so that is what Waybill now counts: once,
+for the session that made it. 1.45 B tokens came off my total. I checked what
+was left against a separate count of distinct responses on disk, and they
+agree to 0.004%.
 
 ## How it stays honest
 

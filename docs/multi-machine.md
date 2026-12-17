@@ -22,7 +22,8 @@ The data model was built for it:
 - **Machine-local state stays machine-local.** `meter_state.json` (meter
   checkpoints), `pending-sessions/`, and `rollups/` are gitignored. Each
   machine meters its own transcripts; sessions live on exactly one
-  machine, so their usage events never collide.
+  machine, so their usage events never collide. Responses shared by forks are
+  settled per machine, from an index in `rollups/`.
 
 The one edge: if two machines append the **same** event (say, both apply
 the same sync plan before pulling), the union merge keeps two

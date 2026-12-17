@@ -14,7 +14,7 @@ import {
   type Window,
 } from "../projections/queries.ts";
 import { manifestData } from "../projections/manifest.ts";
-import { resolveStandupWindow, standupData } from "../projections/standup.ts";
+import { resolveStandupWindow, standupData, standupNext, windowAfter } from "../projections/standup.ts";
 import { untrackedData } from "../projections/untracked.ts";
 import { redact } from "../report/redaction.ts";
 
@@ -175,30 +175,36 @@ export function runQuery(home: string, args: string[]): number {
       // The one projection with a relative default window (yesterday): day
       // math happens here at the CLI edge, injectable via --now; the
       // projection itself stays clock-free.
+      const clock = now !== null ? new Date(now) : new Date();
       let resolved: { window: Window; label: string | null };
       try {
         resolved = resolveStandupWindow(
           { date, days: days !== null ? Number(days) : null, from, to },
-          now !== null ? new Date(now) : new Date(),
+          clock,
         );
       } catch (err) {
         process.stderr.write(`waybill query standup: ${(err as Error).message}\n`);
         return 2;
       }
       const sessions = readEvents<SessionEvent>(home, "sessions");
-      const { from: wFrom, to: wTo } = resolved.window;
-      // Only directories this window's sessions ran in: the digest covers
-      // recorded work, it does not go looking through the disk for more.
-      const dirs = authoritative(sessions)
-        .filter((s) => s.kind === "session" && inWindow(s.last_ts, wFrom, null) && inWindow(s.first_ts, null, wTo))
-        .flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : []));
       const identity = loadIdentity(home);
-      const commits = commitsInWindow(
-        dirs,
-        { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null },
-        resolved.window,
-      );
-      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label, commits);
+      const me = { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null };
+      // Only directories the window's sessions ran in: the digest covers
+      // recorded work, it does not go looking through the disk for more.
+      const commitsFor = (w: Window) =>
+        commitsInWindow(
+          authoritative(sessions)
+            .filter((s) => s.kind === "session" && inWindow(s.last_ts, w.from, null) && inWindow(s.first_ts, null, w.to))
+            .flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : [])),
+          me,
+          w,
+        );
+      const { window: w, label } = resolved;
+      const after = windowAfter(w, clock);
+      payload = {
+        ...standupData(ledger, usage, sessions, exceptions, config, w, label, commitsFor(w)),
+        next: standupNext(ledger, usage, sessions, config, w, label, clock, after && commitsFor(after)),
+      };
       break;
     }
     default:

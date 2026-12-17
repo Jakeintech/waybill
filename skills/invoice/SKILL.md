@@ -11,7 +11,7 @@ description: >
   (metered token costs for a period, CSV-ready for a finance tool). Facts
   only; it never sets prices or invents hours.
 metadata:
-  version: "2.4.1"
+  version: "2.5.0"
 ---
 
 # Invoice
