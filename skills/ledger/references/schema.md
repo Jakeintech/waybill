@@ -169,7 +169,8 @@ prunes the transcript.
 
 ## Exceptions stream (`streams/exceptions/`)
 
-`kind`: `ambiguity` | `resolution` | `meter_discrepancy` | `meter_gap`.
+`kind`: `ambiguity` | `resolution` | `meter_discrepancy` | `meter_gap` |
+`correction`.
 User-facing name: the **attribution inbox** (never "exceptions queue" in
 user-facing text).
 
@@ -178,6 +179,10 @@ user-facing text).
 - `resolution` — closes an ambiguity: `{ resolves: <ambiguity id>, account,
   durable: null | {"type":"pin"} | {"type":"repo_default","repo":str} }`.
   Written as a new event; the ambiguity itself is never edited.
+- `correction` (2.4) — retires an `ambiguity` a re-meter no longer raises:
+  `{ supersedes: <ambiguity id>, session_id, detail }`. It closes the question
+  without answering it, so it never attributes anything. If the same question
+  comes back, a new `ambiguity` supersedes the correction.
 - `meter_discrepancy` — conservation check failed for a session:
   `{ session_id, expected: totals, observed: totals, detail }`.
 - `meter_gap` — a session is known to exist but its transcript is gone:

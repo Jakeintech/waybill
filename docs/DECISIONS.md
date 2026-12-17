@@ -897,3 +897,29 @@ and an empty one looks like a clean sync. A product whose first promise is
 "no accounts, no tokens" cannot greet people with a failed connection. The
 v2 path is tested against the documented names and the REST shape only; no
 live v2 capture exists yet, and the adapters table says so.
+
+## 2026-12-17 — A recorded repo outlives its folder; an unknown repo matches nothing (rules v4, 2.4.0)
+
+**Question.** 98% of a real ledger's 9,106 inbox items came from turns with
+no repo, and 62.6% of its tokens had none. Why, and what may be done about
+history?
+
+**Choice.** Two causes, fixed separately. The resolver read `repo: null` as
+"matches any entry"; it now matches only entries that name no repo. And the
+meter read the repo from disk on every re-meter, so a deleted worktree turned
+a recorded fact into null. The meter now consults its own history (superseded
+events included), which also restores what was lost, and answers for a removed
+folder from the nearest surviving parent if that is inside a repository. A
+subagent's own directory outranks its parent session's hint. Inbox items a
+re-meter no longer raises are superseded by a `correction`.
+
+**Rejected.** Inheriting the parent session's repo for any subagent without
+one, and remembering directory → repo pairs across sessions. Both were built,
+measured on the real ledger, and removed: they explained 43 of 3,165 sessions
+and did it by guessing. Retiring inbox items through a `resolution` was also
+out, since a resolution is the user's answer and an attribution input.
+
+**Rationale.** An unknown is a fact to show, not a wildcard. Append-only
+storage is what made the repair possible: the right value was still in the
+file. The change does not raise the attributed share, and the changelog does
+not claim it does.

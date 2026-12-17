@@ -283,7 +283,7 @@ export function spendData(
   const attributed = [...accounts.values()]
     .filter((a) => a.account !== "unattributed" && a.min_confidence >= 0.6)
     .reduce((n, a) => n + a.tokens, 0);
-  const openAmbiguities = countOpenAmbiguities(exceptionEvents);
+  const inboxOpen = countOpenAmbiguities(exceptionEvents);
   const unattributed = accounts.get("unattributed")?.tokens ?? 0;
 
   return {
@@ -314,7 +314,7 @@ export function spendData(
     open_spend: openSpend,
     attribution_health: {
       attributed_pct_conf_060: total > 0 ? Math.round((attributed / total) * 1000) / 10 : 0,
-      inbox_open: openAmbiguities,
+      inbox_open: inboxOpen,
     },
     pricing_version: config.pricing.version,
     pricing_coverage: {
@@ -487,15 +487,20 @@ export function cacheData(
   };
 }
 
-export function countOpenAmbiguities(exceptionEvents: ExceptionEvent[]): number {
+/** The attribution inbox: items neither answered nor retired. */
+export function openAmbiguities(exceptionEvents: ExceptionEvent[]): AmbiguityEvent[] {
   const resolved = new Set(
     exceptionEvents
       .filter((e): e is ResolutionEvent => e.kind === "resolution")
       .map((e) => e.resolves),
   );
-  return exceptionEvents.filter(
+  return authoritative(exceptionEvents).filter(
     (e): e is AmbiguityEvent => e.kind === "ambiguity" && !resolved.has(e.id),
-  ).length;
+  );
+}
+
+export function countOpenAmbiguities(exceptionEvents: ExceptionEvent[]): number {
+  return openAmbiguities(exceptionEvents).length;
 }
 
 export interface ReportData {

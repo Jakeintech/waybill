@@ -34,7 +34,7 @@ export function makeOpened(overrides: Partial<LedgerEntry> = {}): LedgerEntry {
     epic_key: overrides.epic_key ?? null,
     epic_name: overrides.epic_name ?? null,
     sprint: overrides.sprint ?? null,
-    repo: overrides.repo ?? "acme/platform",
+    repo: overrides.repo !== undefined ? overrides.repo : "acme/platform",
     work_type: overrides.work_type ?? ("feature" as const),
     points: overrides.points ?? 5,
     artifacts: overrides.artifacts ?? { prs: [], commits: [], deploy: null, docs: [] },
@@ -134,7 +134,7 @@ export function makeSessionReceipt(
     cwd: overrides.cwd ?? "/home/user/acme/platform",
     // Present only when provided: single-cwd fixtures keep their ids.
     ...(overrides.cwds !== undefined ? { cwds: overrides.cwds } : {}),
-    repo: overrides.repo ?? "acme/platform",
+    repo: overrides.repo !== undefined ? overrides.repo : "acme/platform",
     branches: overrides.branches ?? ["feat/PLAT-482-retry"],
     models: overrides.models ?? ["claude-opus-4-6"],
     first_ts: overrides.first_ts ?? usageEvents[0]?.ts ?? ts,

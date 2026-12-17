@@ -5,7 +5,17 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
-## [Unreleased]
+## [2.4.0] - 2026-12-17
+
+Standup without ticket keys, repos that survive deleted folders, an inbox
+that only asks real questions, and Atlassian's v2 endpoint. Minor:
+attribution behavior changes (rules v4) and the exceptions stream gains a
+`correction` kind, both additive under the [schema freeze](docs/migration.md).
+
+**On upgrade** the next `mine --all` or `meter --all` re-meters every session
+once (2,720 transcripts took under two minutes). Nothing is rewritten:
+corrected events supersede the old ones. Jira MCP users sign in again once
+through `/mcp`.
 
 ### Added
 - **Standup without ticket keys**: `query standup` returns `worked`, one row
@@ -33,6 +43,20 @@ compatibility surface.
   `gh_cli_authenticated` in place of the two PAT fields.
 
 ### Fixed
+- **A re-meter erased the repo of work whose folder was gone.** The repo is
+  read from disk, so once a worktree or clone was deleted, any later re-meter
+  superseded the recorded repo with null. The meter now keeps what was
+  recorded and restores what earlier versions lost from the superseded
+  events. On the maintainer's 92 B-token ledger, spend with no known repo
+  fell from 62.6% to 6.7%.
+- **The attribution inbox filled with questions nobody could answer.** A turn
+  with no known repo matched every open entry, and with a single open entry
+  was booked to it at 0.9 confidence. It now matches only entries that name
+  no repo. Items a re-meter no longer raises are retired, including ones
+  overtaken by an entry shipping. The same ledger's inbox went from 9,106
+  items to 7.
+- A subagent was booked to its parent session's repo even when it ran in
+  another one.
 - Standup counted every turn of a multi-day session, not the window's turns.
 - Standup `--from`/`--to` dates were UTC days while `--date` was local.
 - Standup reported the all-time attribution inbox as the window's, and

@@ -13,7 +13,7 @@ description: >
   is the periodic look in the mirror.) Facts only — the unflattering
   numbers are the point.
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Retro

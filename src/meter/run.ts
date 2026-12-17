@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { loadConfig, type Config } from "../core/config.ts";
 import { canonicalJson } from "../core/canonical.ts";
 import { sha256Hex } from "../core/sha.ts";
@@ -20,6 +20,7 @@ import { RULES_VERSION } from "../attribution/resolver.ts";
 import { acquireLock, releaseLock } from "./lock.ts";
 import { METER_LOGIC_VERSION, meterTranscript, selectOpenEntries } from "./meter.ts";
 import { parseTranscript } from "./transcript.ts";
+import { RepoMemory } from "./repo-memory.ts";
 import { isCurrent, loadState, saveState } from "./state.ts";
 
 export interface MeterRunResult {
@@ -47,6 +48,18 @@ export function repoFromCwd(cwd: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The repo a directory belongs to, for directories that may be gone. A
+ * removed worktree or subfolder is answered by the nearest folder still
+ * there, when that folder is inside a repository (`<repo>/.claude/
+ * worktrees/x` is work on `<repo>`). Anything else stays unknown.
+ */
+export function repoFromDir(cwd: string): string | null {
+  let dir = cwd;
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return repoFromCwd(dir);
 }
 
 export function defaultProjectsDir(): string {
@@ -197,6 +210,7 @@ export interface MeterContext {
   usage: UsageEvent[];
   sessions: SessionEvent[];
   exceptions: ExceptionEvent[];
+  repoMemory: RepoMemory;
   fingerprint: string;
 }
 
@@ -204,13 +218,16 @@ export function loadMeterContext(home: string): MeterContext {
   const config = loadConfig(home);
   const ledgerEvents = readEvents<LedgerEntry | PinEntry>(home, "ledger");
   const exceptions = readEvents<ExceptionEvent>(home, "exceptions");
+  const usage = readEvents<UsageEvent>(home, "usage");
+  const sessions = readEvents<SessionEvent>(home, "sessions");
   return {
     config,
     pricingDigest: sha256Hex(canonicalJson(config.pricing)),
     ledgerEvents,
-    usage: readEvents<UsageEvent>(home, "usage"),
-    sessions: readEvents<SessionEvent>(home, "sessions"),
+    usage,
+    sessions,
     exceptions,
+    repoMemory: new RepoMemory(sessions, usage),
     // Stable across a walk: metering appends ambiguities/gaps, never the
     // resolutions, pins, or open entries the fingerprint is built from.
     fingerprint: attributionFingerprint(ledgerEvents, exceptions, config),
@@ -283,17 +300,25 @@ export function meterFile(
   }
 
   const hadCheckpoint = sessionId !== null && Object.hasOwn(state.sessions, sessionId);
-  const repo = repoHint ?? repoFromCwd(probe.cwd);
   const existingUsage = shared?.usage ?? readEvents<UsageEvent>(home, "usage");
   const existingSessions = shared?.sessions ?? readEvents<SessionEvent>(home, "sessions");
+
+  const memory = shared?.repoMemory ?? new RepoMemory(existingSessions, existingUsage);
 
   // Memoized per-cwd repo lookup for multi-directory sessions: one git
   // remote read per distinct directory, not per turn.
   const repoByCwd = new Map<string, string | null>();
   const resolveRepo = (cwd: string): string | null => {
-    if (!repoByCwd.has(cwd)) repoByCwd.set(cwd, repoFromCwd(cwd));
+    if (!repoByCwd.has(cwd)) repoByCwd.set(cwd, repoFromDir(cwd));
     return repoByCwd.get(cwd) ?? null;
   };
+
+  // The hint describes the main session's directory. A subagent often works
+  // somewhere else, so for it the directory it ran in comes first.
+  const fromDir = probe.cwd !== null ? resolveRepo(probe.cwd) : null;
+  const repo =
+    (probe.agentId !== null ? (fromDir ?? repoHint) : (repoHint ?? fromDir)) ??
+    (sessionId !== null ? memory.forSession(sessionId) : null);
 
   const out = meterTranscript({
     transcriptPath,
@@ -306,6 +331,7 @@ export function meterFile(
     existingExceptions,
     turnOverrides: sessionId !== null ? turnOverridesFor(sessionId, existingExceptions) : new Map(),
     resolveRepo,
+    recordedRepo: (turnIndex) => (sessionId !== null ? memory.forTurn(sessionId, turnIndex) : null),
   });
 
   appendEvents(home, "usage", out.newUsage);
@@ -315,6 +341,7 @@ export function meterFile(
     shared.usage.push(...out.newUsage);
     shared.sessions.push(...out.newSessions);
     shared.exceptions.push(...out.newExceptions);
+    memory.learn(out.newSessions, out.newUsage);
   }
 
   if (out.sessionId !== null) {

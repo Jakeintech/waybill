@@ -24,17 +24,12 @@ engine — lives in [docs/product-spec.md](product-spec.md).
 
 ## Next (tracked on GitHub)
 
-First, from a December 2026 run over a 92B-token ledger, the attribution
-fix that matters most:
+First, from a December 2026 run over a 92B-token ledger:
 
-- **A turn with no known repo must not match every open entry.** The
-  `active_entry` rule treats an unknown repo as a wildcard, so 8,958 of the
-  9,118 open inbox items (98%) are not real questions, and a ledger with a
-  single open entry would book that spend to it at 0.9 confidence. Needs
-  rules v4 and a way to retire the items already filed.
-- **Record the repo while the directory still exists.** It is looked up from
-  disk at metering time, so removed worktrees become `repo: null`. The
-  capture hook already runs inside the directory and can record it.
+- **Linking work that carries no key.** With repos restored and the inbox
+  clean, 96% of that ledger is still unattributed, because its branches name
+  no tickets. Attribution needs an input that costs the user nothing; the
+  commits standup now reads are the obvious candidate.
 - **A live Jira run on Atlassian's v2 MCP**, to replace the documented-names
   contract with a real capture.
 
@@ -45,9 +40,7 @@ proposed scope. Nothing here is promised — the issues are the queue.
 - Engine verbs & rules: [#26](https://github.com/Jakeintech/waybill/issues/26)
   `waybill unpin`, [#27](https://github.com/Jakeintech/waybill/issues/27)
   pin fill mode, [#29](https://github.com/Jakeintech/waybill/issues/29)
-  re-attribution for transcript-less sessions,
-  [#28](https://github.com/Jakeintech/waybill/issues/28) subagent
-  `repo: null` root-inheritance.
+  re-attribution for transcript-less sessions.
 - Surfaces: [#31](https://github.com/Jakeintech/waybill/issues/31)
   consistent `query --json` payload shapes,
   [#32](https://github.com/Jakeintech/waybill/issues/32) point-less
@@ -67,6 +60,14 @@ proposed scope. Nothing here is promised — the issues are the queue.
   bring-your-tracker adapters,
   [#25](https://github.com/Jakeintech/waybill/issues/25) multi-agent
   ingestion umbrella.
+
+## Shipped — 2.4.0 (2026-12)
+
+Standup by repo and commit, so it answers without ticket keys; recorded repos
+kept (and restored) after their folders are deleted; unknown repos no longer
+match every open entry, and stale inbox items retire themselves (rules v4);
+Jira on Atlassian's v2 MCP endpoint; the GitHub MCP server unbundled; the
+privacy policy, icon and listing metadata the plugin directory asks for.
 
 ## Shipped — 2.3.0 (2026-12)
 

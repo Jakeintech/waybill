@@ -9,7 +9,7 @@ export const STREAM_KINDS: Record<StreamName, ReadonlySet<string>> = {
   ledger: new Set(["opened", "progress", "shipped", "correction", "pin"]),
   usage: new Set(["usage", "correction"]),
   sessions: new Set(["session", "correction"]),
-  exceptions: new Set(["ambiguity", "resolution", "meter_discrepancy", "meter_gap"]),
+  exceptions: new Set(["ambiguity", "resolution", "meter_discrepancy", "meter_gap", "correction"]),
 };
 
 export interface Envelope {
@@ -195,8 +195,17 @@ export interface MeterGapEvent extends Envelope {
   reason: "transcript_pruned" | "unreadable";
 }
 
+/** Retires an inbox item a re-meter no longer raises: the question went
+ * away (the entry shipped, the repo is known), nobody answered it. Never an
+ * attribution, unlike a resolution. */
+export interface ExceptionCorrectionEvent extends Envelope {
+  kind: "correction";
+  session_id: string;
+  detail: string;
+}
+
 export type ExceptionEvent =
-  | AmbiguityEvent | ResolutionEvent | MeterDiscrepancyEvent | MeterGapEvent;
+  | AmbiguityEvent | ResolutionEvent | MeterDiscrepancyEvent | MeterGapEvent | ExceptionCorrectionEvent;
 
 /**
  * Subagent transcripts (`projects/<proj>/<session>/subagents/agent-*.jsonl`)

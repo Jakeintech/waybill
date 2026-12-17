@@ -163,7 +163,7 @@ analytics.
   | # | Resolver | Signal | Confidence |
   |---|---|---|---|
   | 1 | `pin` | User pinned this session/time-range to a key ("pin this session to PLAT-482") | 1.00 |
-  | 2 | `active_entry` | Exactly one `opened` ledger entry matches the session's repo | 0.90 |
+  | 2 | `active_entry` | Exactly one `opened` ledger entry matches the turn's repo, or names no repo. A turn with no known repo matches only entries that name none | 0.90 |
   | 3 | `transcript_evidence` | Tracker key in branch checkouts, commit messages, or PR operations found in the session's tool calls; applies forward from the evidence point | 0.75 |
   | 4 | `session_branch` | Key parsed (via `branch_key_pattern`) from the git branch recorded on the turn's own transcript lines | 0.60 |
   | 5 | `repo_default` | `config.metering.repo_defaults[repo]` mapping | 0.40 |
