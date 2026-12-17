@@ -1,7 +1,7 @@
 {
   "name": "waybill",
   "version": "2.5.1",
-  "description": "Token accounting for AI-assisted work. Waybill meters every Claude Code token, attributes spend to the Jira story it shipped, and turns receipts from Jira and GitHub into credible value reports, performance-review packets, and token-budget forecasts.",
+  "description": "See where your Claude Code tokens went, and get a standup you can paste. Waybill counts tokens from the session transcripts on your machine, by repo, model and story, and writes reports whose numbers anyone can re-check offline. No account needed. Jira and GitHub are optional.",
   "author": {
     "name": "Jakeintech",
     "url": "https://github.com/Jakeintech"

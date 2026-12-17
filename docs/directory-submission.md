@@ -78,7 +78,7 @@ a submission reviewer effectively sees).
 |---|---|
 | Plugin name (immutable slug) | `waybill` |
 | Display name | Waybill |
-| One-line description | Token accounting for AI-assisted work: every Claude Code token metered deterministically and itemized to the story it shipped — receipt-backed value reports, standups, invoices, AI-disclosure registers, and token-budget pitches the recipient can verify offline. |
+| One-line description | See where your Claude Code tokens went, and get a standup you can paste. Waybill counts tokens from the session transcripts on your machine, by repo, model and story, and writes reports whose numbers anyone can re-check offline. No account needed. Jira and GitHub are optional. |
 | Category | `productivity` |
 | Source repository | <https://github.com/Jakeintech/waybill> |
 | Homepage / docs | <https://github.com/Jakeintech/waybill> (README + full product spec in `docs/`) |

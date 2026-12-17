@@ -1,6 +1,6 @@
 {
   "name": "waybill",
-  "description": "Token accounting for AI-assisted work: deterministic metering, story-level spend attribution, and receipt-backed reports for Claude Code.",
+  "description": "Waybill: see where your Claude Code tokens went, and get a standup you can paste.",
   "owner": {
     "name": "Jakeintech",
     "url": "https://github.com/Jakeintech"
@@ -9,7 +9,7 @@
     {
       "name": "waybill",
       "source": "./",
-      "description": "Token accounting for AI-assisted work: every token itemized to the story it shipped, with receipt-backed reports, perf-review packets, and token-budget forecasts.",
+      "description": "See where your Claude Code tokens went, and get a standup you can paste. Waybill counts tokens from the session transcripts on your machine, by repo, model and story, and writes reports whose numbers anyone can re-check offline. No account needed. Jira and GitHub are optional.",
       "category": "productivity",
       "tags": ["token-accounting", "brag-document", "jira", "github", "ai-roi", "performance-review"]
     }
