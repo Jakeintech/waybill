@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 function lockPath(home: string): string {
@@ -6,8 +6,29 @@ function lockPath(home: string): string {
 }
 
 /**
+ * Put a lock naming this process at `p`, whole or not at all. Creating the
+ * file and then writing the pid leaves a moment when the lock exists and is
+ * empty; a second miner starting in that moment read it as stale and took
+ * it over, and both appended the same events. A hard link appears with its
+ * content already in place, and fails if the path is taken.
+ */
+function createLock(p: string): void {
+  const own = `${p}.${process.pid}`;
+  writeFileSync(own, String(process.pid));
+  try {
+    linkSync(own, p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err;
+    // No hard links on this filesystem: exclusive create is the next best.
+    writeFileSync(p, String(process.pid), { flag: "wx" });
+  } finally {
+    unlinkSync(own);
+  }
+}
+
+/**
  * Atomic writer lock shared by every metering entry point (miner, meter,
- * resolve): exclusive-create (wx) so two processes can never both hold it.
+ * resolve): exclusive creation, so two processes can never both hold it.
  * A lock whose pid is dead is stale; takeover goes through an atomic
  * rename, so of two processes that both observe the dead holder exactly
  * one claims it — the unlink-then-recreate window of 0.4 is gone.
@@ -17,7 +38,7 @@ export function acquireLock(home: string): boolean {
   const p = lockPath(home);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(p, String(process.pid), { flag: "wx" });
+      createLock(p);
       return true;
     } catch {
       try {
@@ -49,7 +70,7 @@ export function acquireLock(home: string): boolean {
           try {
             process.kill(claimedPid, 0); // throws if gone — the expected case
             try {
-              writeFileSync(p, claimed, { flag: "wx" });
+              linkSync(claim, p);
               unlinkSync(claim);
             } catch {
               // p re-created by a third process before restore: the claim
@@ -81,7 +102,9 @@ export async function acquireLockWait(home: string, tries = 10, delayMs = 200): 
 
 export function releaseLock(home: string): void {
   try {
-    unlinkSync(lockPath(home));
+    // Only ever this process's own lock: after a takeover the path may name
+    // somebody else.
+    if (readFileSync(lockPath(home), "utf8").trim() === String(process.pid)) unlinkSync(lockPath(home));
   } catch {
     // already gone
   }

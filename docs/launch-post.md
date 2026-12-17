@@ -16,11 +16,11 @@
      4. Human sign-off required on final wording before posting
        (see the 2.1.0 handoff). -->
 
-My team allocates Claude Code tokens the way finance allocates anything:
-you get a grant, and at renewal someone asks what it was worth. Last
-cycle I watched a colleague answer that question from memory, in
-adjectives, the night before. They got discounted — not because the work
-wasn't real, but because nothing they said was *checkable*.
+More teams now hand out AI tokens the way finance hands out anything: you
+get a grant, and at renewal someone asks what it was worth. The usual
+answer comes from memory, in adjectives, the night before. It gets
+discounted, and not because the work wasn't real. Nothing in it can be
+*checked*.
 
 So I built the boring thing: an accounting system. **Waybill** is a
 Claude Code plugin that meters every token from the local transcripts —
@@ -91,6 +91,27 @@ ships in 2.1.0, subagent files metered as sessions of their own; the
 lesson — say precisely what each verification mechanism does and does
 not prove — is now written into the docs and the pack README.
 
+## Then it failed its own check
+
+In December I ran it on my whole ledger: 92 billion tokens across 3,165
+sessions. `waybill verify` said no. One session showed 870 M tokens of usage
+against a receipt for 423 M.
+
+The check was right and the meter was wrong. When you fork a conversation,
+Claude Code opens the new transcript with lines copied from the old one,
+still carrying the old session's id. The meter trusted the first id it saw
+and filed the whole file under the wrong session. Two other bugs turned up on
+the way: re-metering forgot the repo of any work whose folder had since been
+deleted (62.6% of my tokens had no repo; now 7.2%), and two sessions ending
+in the same second could both take the writer lock. All fixed in 2.4.1, and
+the ledger verifies clean.
+
+One is still open, and you should know it before you trust the total. Some
+forks restamp the copied history with the new id, and nothing in the file
+marks it as a copy. On my ledger that counts 1.8% of tokens twice. `verify`
+cannot see it, because each session agrees with its own transcript. It is in
+the changelog, with the number, and it is next.
+
 ## How it stays honest
 
 The interesting problems were all honesty problems:
@@ -138,7 +159,7 @@ claude plugin install waybill@waybill
 #   "initialize my waybill ledger"   (60s, zero auth; meters your existing transcripts)
 #   "why is my bill like this"       (the cache receipt above, for your ledger)
 #   "sync my ledger"                 (Jira/GitHub/Linear/GitLab/ADO/Bitbucket optional)
-#   "what did I do yesterday"        (standup from the ledger)
+#   "what did I do yesterday"        (your commits and PRs, repo by repo)
 #   "build my token pitch"
 ```
 

@@ -205,6 +205,29 @@ export interface ParseOptions {
   branchKeyPattern: string;
   /** config.tracker.project_keys — gates pattern matches (see core/keys). */
   projectKeys?: string[];
+  /** The session this file belongs to (transcriptOwner). Lines stamped with
+   * another session's id are history copied in by a fork: that session's
+   * own transcript meters them. Null meters every line, under the first id
+   * found. */
+  owner?: string | null;
+}
+
+const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const MAIN_PATH_RE = new RegExp(`(?:^|[/\\\\])(${UUID})\\.jsonl$`);
+const SUBAGENT_PATH_RE = new RegExp(`(?:^|[/\\\\])(${UUID})[/\\\\]subagents[/\\\\][^/\\\\]+\\.jsonl$`);
+
+/** The session id a transcript's path names: its file name, or for a
+ * subagent the session directory it sits in. */
+export function sessionIdFromPath(path: string): string | null {
+  return (SUBAGENT_PATH_RE.exec(path) ?? MAIN_PATH_RE.exec(path))?.[1] ?? null;
+}
+
+/** The session a transcript belongs to: the one its path names, provided
+ * the file has lines of its own for it. A fork opens with the original
+ * session's lines, so the first id in the file can be somebody else's. */
+export function transcriptOwner(path: string, raw: string): string | null {
+  const named = sessionIdFromPath(path);
+  return named !== null && new RegExp(`"sessionId"\\s*:\\s*"${named}"`).test(raw) ? named : null;
 }
 
 export function parseTranscript(raw: string, options: ParseOptions): ParsedTranscript {
@@ -264,6 +287,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
     } catch {
       continue;
     }
+    if (options.owner && typeof line.sessionId === "string" && line.sessionId !== options.owner) continue;
     if (typeof line.cwd === "string" && line.cwd !== "") {
       currentCwd = line.cwd;
       if (!cwds.includes(line.cwd)) cwds.push(line.cwd);

@@ -26,6 +26,10 @@ engine — lives in [docs/product-spec.md](product-spec.md).
 
 First, from a December 2026 run over a 92B-token ledger:
 
+- **Count each message once across the ledger.** Forked conversations copy
+  history into a new transcript under the new session's id; 1.8% of that
+  ledger is counted twice, and `verify` cannot tell. Needs a message-level
+  owner rule that does not depend on metering order.
 - **Linking work that carries no key.** With repos restored and the inbox
   clean, 96% of that ledger is still unattributed, because its branches name
   no tickets. Attribution needs an input that costs the user nothing; the
@@ -60,6 +64,12 @@ proposed scope. Nothing here is promised — the issues are the queue.
   bring-your-tracker adapters,
   [#25](https://github.com/Jakeintech/waybill/issues/25) multi-agent
   ingestion umbrella.
+
+## Shipped — 2.4.1 (2026-12)
+
+Forked transcripts meter as their own session, vanished turns retire, and the
+miner lock holds under simultaneous session ends: a real ledger that failed
+its own `verify` passes and can build a verification pack.
 
 ## Shipped — 2.4.0 (2026-12)
 
@@ -284,10 +294,8 @@ ledgers individuals chose to publish.
       degrades to the full static transcript wherever animation doesn't
       run (2.1). A screen recording of a real session can replace it
       later; the slot is filled.
-- [ ] Social preview image set in repo settings — the asset is rendered
-      (`assets/social-preview.png`, 1280×640, from the demo's final
-      frame per [brand](brand.md)); uploading it in Settings → Social
-      preview is the one remaining owner click.
+- [x] Social preview image set in repo settings (`assets/social-preview.png`,
+      source beside it). Re-upload after any change: GitHub has no API for it.
 - [ ] Submit to **Anthropic's plugin directory** at
       <https://claude.ai/directory/manage> (paid claude.ai plan; pre-filled
       answers: [directory-submission](directory-submission.md)).

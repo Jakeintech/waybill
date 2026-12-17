@@ -26,9 +26,9 @@ The data model was built for it:
 
 The one edge: if two machines append the **same** event (say, both apply
 the same sync plan before pulling), the union merge keeps two
-byte-identical lines and `waybill verify` flags the duplicate id. That is
-the honest outcome — and because the lines are byte-identical, the fix is
-mechanical and safe:
+byte-identical lines. That is harmless: an id is a hash of its event, so
+every reader counts it once, and `waybill verify` mentions the repeat as a
+warning. If you want the file tidy as well, the fix is mechanical and safe:
 
 ```bash
 awk '!seen[$0]++' streams/ledger/2026-08.jsonl > /tmp/dedup && mv /tmp/dedup streams/ledger/2026-08.jsonl

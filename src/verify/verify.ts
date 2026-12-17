@@ -78,7 +78,7 @@ export function totalsEqual(a: TokenCounts, b: TokenCounts): boolean {
 
 export function verifyHome(home: string): Finding[] {
   const findings: Finding[] = [];
-  const seenIds = new Map<string, string>();
+  const seenIds = new Map<string, { where: string; content: string }>();
   const byStream = new Map<StreamName, Envelope[]>();
 
   for (const stream of STREAMS) {
@@ -135,13 +135,18 @@ export function verifyHome(home: string): Finding[] {
       }
       const prior = seenIds.get(event.id);
       if (prior !== undefined) {
+        // The same event twice is harmless (readers count an id once) and
+        // expected after a multi-machine merge. Two different events under
+        // one id is not.
+        const identical = prior.content === canonicalJson(event);
         findings.push({
           check: "id_unique", stream, shard, id: event.id,
-          message: `${where}: id already seen at ${prior}`,
+          message: `${where}: ${identical ? "repeats" : "id already seen at"} ${prior.where}` + (identical ? " (identical, counted once)" : ""),
+          ...(identical ? { severity: "warning" as const } : {}),
         });
-      } else {
-        seenIds.set(event.id, where);
+        continue;
       }
+      seenIds.set(event.id, { where, content: canonicalJson(event) });
       events.push(event);
     }
     byStream.set(stream, events);

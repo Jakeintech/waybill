@@ -203,7 +203,14 @@ function readStream(home, stream, onBadLine) {
   return out;
 }
 function readEvents(home, stream) {
-  return readStream(home, stream).map((l) => l.event);
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const { event } of readStream(home, stream)) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
+    out.push(event);
+  }
+  return out;
 }
 function authoritative(events) {
   const superseded = /* @__PURE__ */ new Set();
@@ -301,16 +308,18 @@ function verifyHome(home) {
       }
       const prior = seenIds.get(event.id);
       if (prior !== void 0) {
+        const identical = prior.content === canonicalJson(event);
         findings.push({
           check: "id_unique",
           stream,
           shard,
           id: event.id,
-          message: `${where}: id already seen at ${prior}`
+          message: `${where}: ${identical ? "repeats" : "id already seen at"} ${prior.where}` + (identical ? " (identical, counted once)" : ""),
+          ...identical ? { severity: "warning" } : {}
         });
-      } else {
-        seenIds.set(event.id, where);
+        continue;
       }
+      seenIds.set(event.id, { where, content: canonicalJson(event) });
       events.push(event);
     }
     byStream.set(stream, events);
@@ -932,17 +941,29 @@ function resolveTurn(turn, ctx) {
 }
 
 // src/meter/lock.ts
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync4, renameSync, rmSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { linkSync, mkdirSync as mkdirSync2, readFileSync as readFileSync4, renameSync, rmSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join4 } from "node:path";
 function lockPath(home) {
   return join4(home, "pending-sessions", ".miner.lock");
+}
+function createLock(p) {
+  const own = `${p}.${process.pid}`;
+  writeFileSync2(own, String(process.pid));
+  try {
+    linkSync(own, p);
+  } catch (err) {
+    if (err.code === "EEXIST") throw err;
+    writeFileSync2(p, String(process.pid), { flag: "wx" });
+  } finally {
+    unlinkSync(own);
+  }
 }
 function acquireLock(home) {
   mkdirSync2(join4(home, "pending-sessions"), { recursive: true });
   const p = lockPath(home);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync2(p, String(process.pid), { flag: "wx" });
+      createLock(p);
       return true;
     } catch {
       try {
@@ -967,7 +988,7 @@ function acquireLock(home) {
           try {
             process.kill(claimedPid, 0);
             try {
-              writeFileSync2(p, claimed, { flag: "wx" });
+              linkSync(claim, p);
               unlinkSync(claim);
             } catch {
             }
@@ -992,7 +1013,7 @@ async function acquireLockWait(home, tries = 10, delayMs = 200) {
 }
 function releaseLock(home) {
   try {
-    unlinkSync(lockPath(home));
+    if (readFileSync4(lockPath(home), "utf8").trim() === String(process.pid)) unlinkSync(lockPath(home));
   } catch {
   }
 }
@@ -1124,6 +1145,16 @@ function toolBlocks(content) {
   }
   return out;
 }
+var UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+var MAIN_PATH_RE = new RegExp(`(?:^|[/\\\\])(${UUID})\\.jsonl$`);
+var SUBAGENT_PATH_RE = new RegExp(`(?:^|[/\\\\])(${UUID})[/\\\\]subagents[/\\\\][^/\\\\]+\\.jsonl$`);
+function sessionIdFromPath(path) {
+  return (SUBAGENT_PATH_RE.exec(path) ?? MAIN_PATH_RE.exec(path))?.[1] ?? null;
+}
+function transcriptOwner(path, raw) {
+  const named = sessionIdFromPath(path);
+  return named !== null && new RegExp(`"sessionId"\\s*:\\s*"${named}"`).test(raw) ? named : null;
+}
 function parseTranscript(raw, options) {
   const keyPattern = new RegExp(options.branchKeyPattern, "g");
   const text = raw;
@@ -1172,6 +1203,7 @@ function parseTranscript(raw, options) {
     } catch {
       continue;
     }
+    if (options.owner && typeof line.sessionId === "string" && line.sessionId !== options.owner) continue;
     if (typeof line.cwd === "string" && line.cwd !== "") {
       currentCwd = line.cwd;
       if (!cwds.includes(line.cwd)) cwds.push(line.cwd);
@@ -1319,7 +1351,7 @@ function parseTranscript(raw, options) {
 }
 
 // src/meter/meter.ts
-var METER_LOGIC_VERSION = "3";
+var METER_LOGIC_VERSION = "4";
 function priceTokens(config, model, tokens) {
   const version = config.pricing.version;
   const rates = resolveRate(config.pricing, model)?.rates;
@@ -1355,7 +1387,8 @@ function priceTokens(config, model, tokens) {
 function meterTranscript(input) {
   const transcript = parseTranscript(input.raw, {
     branchKeyPattern: input.config.metering.branch_key_pattern,
-    projectKeys: input.config.tracker.project_keys
+    projectKeys: input.config.tracker.project_keys,
+    owner: transcriptOwner(input.transcriptPath, input.raw)
   });
   const sessionId = transcript.sessionId !== null && transcript.agentId !== null ? subagentSessionId(transcript.sessionId, transcript.agentId) : transcript.sessionId;
   const newUsage = [];
@@ -1406,6 +1439,12 @@ function meterTranscript(input) {
     usageByGrain.set(`${u.turn.index}|${u.model}`, u);
   }
   const existingIds = new Set(input.existingUsage.map((u) => u.id));
+  const usageSupersededBy = new Map(
+    input.existingUsage.flatMap(
+      (u) => u.supersedes !== null && u.session_id === sessionId ? [[u.supersedes, u.id]] : []
+    )
+  );
+  const producedGrains = /* @__PURE__ */ new Set();
   for (const stale of existingUsageAuth) {
     if (stale.source !== "otel") continue;
     const retire = finalizeEvent("usage", {
@@ -1458,7 +1497,9 @@ function meterTranscript(input) {
     for (const agg of sortedModels) {
       addTotals(emitted, agg.tokens);
       const ts = agg.lastTs !== "" ? agg.lastTs : transcript.lastTs;
-      const prior = usageByGrain.get(`${turn.index}|${agg.model}`);
+      const grain = `${turn.index}|${agg.model}`;
+      producedGrains.add(grain);
+      const prior = usageByGrain.get(grain);
       const extras = Object.keys(agg.extras).length > 0 ? sortRecord(agg.extras) : null;
       const waste = agg === sortedModels[0] && (turn.waste.retried_commands > 0 || turn.waste.repeated_reads > 0) ? turn.waste : null;
       const body = {
@@ -1494,8 +1535,23 @@ function meterTranscript(input) {
       if (prior) {
         event = finalizeEvent("usage", { ...body, supersedes: prior.id });
       }
+      for (let by = usageSupersededBy.get(event.id); by !== void 0; by = usageSupersededBy.get(event.id)) {
+        event = finalizeEvent("usage", { ...body, supersedes: by });
+      }
       if (!existingIds.has(event.id)) newUsage.push(event);
     }
+  }
+  for (const stale of existingUsageAuth) {
+    if (stale.source === "otel" || producedGrains.has(`${stale.turn.index}|${stale.model}`)) continue;
+    const retire = finalizeEvent("usage", {
+      ts: transcript.lastTs,
+      kind: "correction",
+      schema_version: SCHEMA_VERSION,
+      supersedes: stale.id,
+      session_id: sessionId,
+      detail: "turn no longer in this session's transcript when re-metered"
+    });
+    if (!existingIds.has(retire.id)) newUsage.push(retire);
   }
   const answered = new Set(
     input.existingExceptions.flatMap((e) => e.kind === "resolution" ? [e.resolves] : [])
@@ -1752,7 +1808,7 @@ function turnOverridesFor(sessionId, exceptionEvents) {
   }
   return overrides;
 }
-function probeSessionId(raw) {
+function probeSessionId(raw, owner) {
   let start = 0;
   for (let i = 0; i < 8 && start < raw.length; i++) {
     const nl = raw.indexOf("\n", start);
@@ -1761,7 +1817,7 @@ function probeSessionId(raw) {
     try {
       const parsed = JSON.parse(line);
       if (typeof parsed.sessionId === "string") {
-        return typeof parsed.agentId === "string" && parsed.agentId !== "" ? subagentSessionId(parsed.sessionId, parsed.agentId) : parsed.sessionId;
+        return typeof parsed.agentId === "string" && parsed.agentId !== "" ? subagentSessionId(owner ?? parsed.sessionId, parsed.agentId) : owner ?? parsed.sessionId;
       }
     } catch {
     }
@@ -1801,13 +1857,16 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
     const cp = Object.hasOwn(state.sessions, sid) ? state.sessions[sid] : void 0;
     if (!cp || cp.transcript_path === transcriptPath) return false;
     if (!existsSync5(cp.transcript_path)) return false;
+    const named = (path) => sessionIdFromPath(path) === rootSessionId(sid);
+    if (named(transcriptPath) !== named(cp.transcript_path)) return named(cp.transcript_path);
     try {
       return statSync(cp.transcript_path).size >= fileBytes;
     } catch {
       return false;
     }
   };
-  const probedId = probeSessionId(raw);
+  const owner = transcriptOwner(transcriptPath, raw);
+  const probedId = probeSessionId(raw, owner);
   if (!force && probedId !== null) {
     if (isCurrent(state, probedId, fileBytes, pricingDigest, fingerprint) || duplicateOf(probedId)) {
       return { session_id: probedId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
@@ -1815,7 +1874,8 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
   }
   const probe = parseTranscript(raw, {
     branchKeyPattern: config.metering.branch_key_pattern,
-    projectKeys: config.tracker.project_keys
+    projectKeys: config.tracker.project_keys,
+    owner
   });
   const sessionId = probe.sessionId !== null && probe.agentId !== null ? subagentSessionId(probe.sessionId, probe.agentId) : probe.sessionId;
   if (!force && sessionId !== null && sessionId !== probedId) {
@@ -6271,7 +6331,7 @@ function runSyncPlan(home, args) {
 }
 
 // src/cli/main.ts
-var ENGINE_VERSION = true ? "2.4.0" : "dev";
+var ENGINE_VERSION = true ? "2.4.1" : "dev";
 var USAGE = `waybill \u2014 token accounting for AI-assisted work. Bring receipts.
 
 Usage: waybill <command> [options]

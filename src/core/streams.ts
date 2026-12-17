@@ -73,11 +73,21 @@ export function readStream<T extends Envelope = Envelope>(
   return out;
 }
 
+/** A stream's events, each id once. An id is a hash of its event, so a
+ * repeated id is the same event appended twice (a union merge of two
+ * machines' ledgers does this): it must not count twice. */
 export function readEvents<T extends Envelope = Envelope>(
   home: string,
   stream: StreamName,
 ): T[] {
-  return readStream<T>(home, stream).map((l) => l.event);
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const { event } of readStream<T>(home, stream)) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
+    out.push(event);
+  }
+  return out;
 }
 
 /** Latest non-superseded events. */

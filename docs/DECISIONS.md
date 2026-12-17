@@ -923,3 +923,24 @@ out, since a resolution is the user's answer and an attribution input.
 storage is what made the repair possible: the right value was still in the
 file. The change does not raise the attributed share, and the changelog does
 not claim it does.
+
+## 2026-12-17 — A transcript belongs to the session it is named for (2.4.1)
+
+**Question.** Two sessions on a real ledger failed conservation, one showing
+870 M tokens of usage against a 423 M receipt. Why, and is a repeated id an
+integrity error?
+
+**Choice.** A fork's transcript opens with the original session's lines under
+the original's id. Identity now comes from the file name (for a subagent, its
+session directory) whenever the file has lines of its own for it, and lines
+carrying another session's id are skipped, since that session's transcript
+meters them. Grains a re-meter stops producing are superseded by a usage
+`correction`, the pattern OTel retirement already used. A byte-identical
+repeated line is a warning, because ids are content hashes and readers now
+count each id once; different content under one id stays an error.
+
+**Rationale.** Conservation is the product's central claim, so the check was
+right and the meter was wrong: nothing in `verify` was loosened to make the
+two sessions pass. The remaining double count (copies restamped with the new
+id) is disclosed in the changelog with its measured size, not left for a user
+to find.
