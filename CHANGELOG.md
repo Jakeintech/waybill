@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/) — the ledger entry schema is the
 compatibility surface.
 
+## [Unreleased]
+
+### Changed
+- The listing description leads with token spend and the standup, which need no
+  Jira, instead of Jira stories and performance reviews.
+
 ## [2.5.1] - 2026-12-17
 
 Clears what the plugin directory's validator could be right about. No change
