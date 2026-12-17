@@ -71,7 +71,7 @@ test("per-turn repo: each turn's events carry the repo of the directory active a
       [2, "acme/data-pipeline", "story:DATA-2"],
     ],
   );
-  assert.ok(out.newUsage.every((u) => u.attribution.rules_version === "3"));
+  assert.ok(out.newUsage.every((u) => u.attribution.rules_version === "4"));
   // The receipt stays session-level and discloses the directories.
   assert.equal(out.newSessions[0]!.repo, "acme/platform");
   assert.deepEqual(out.newSessions[0]!.cwds, [PLATFORM, PIPELINE]);

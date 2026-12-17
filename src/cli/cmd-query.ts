@@ -8,6 +8,7 @@ import {
   effectiveShipped,
   forecastData,
   normalizeWindow,
+  openAmbiguities,
   reportData,
   spendData,
   type Window,
@@ -153,10 +154,7 @@ export function runQuery(home: string, args: string[]): number {
       break;
     }
     case "inbox": {
-      const resolved = new Set(
-        exceptions.filter((e) => e.kind === "resolution").map((e) => (e as { resolves: string }).resolves),
-      );
-      payload = exceptions.filter((e) => e.kind === "ambiguity" && !resolved.has(e.id));
+      payload = openAmbiguities(exceptions);
       break;
     }
     case "manifest": {

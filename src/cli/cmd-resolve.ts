@@ -89,6 +89,14 @@ export function runResolve(home: string, args: string[], json: boolean): number 
     return 1;
   }
 
+  if (!authoritative(exceptions).some((e) => e.id === ambiguityId)) {
+    process.stderr.write(
+      `waybill resolve: ${ambiguityId} was retired by a later meter run and needs no answer; ` +
+        "see the current items: waybill query inbox\n",
+    );
+    return 1;
+  }
+
   const ts = nowIso();
   const durable: ResolutionEvent["durable"] = durablePin
     ? { type: "pin" }

@@ -4,6 +4,7 @@ import type {
   LedgerEntry,
   MeterDiscrepancyEvent,
   MeterGapEvent,
+  ExceptionCorrectionEvent,
   PinEntry,
   SessionEvent,
   TokenCounts,
@@ -33,6 +34,9 @@ export interface MeterInput {
    * callers, tests) means no derivation — the session-level repo hint
    * governs every turn, as it always has. */
   resolveRepo?: (cwd: string) => string | null;
+  /** The repo an earlier meter run recorded for a turn (RepoMemory), for
+   * when its directory can no longer say. */
+  recordedRepo?: (turnIndex: number) => string | null;
 }
 
 export interface MeterOutput {
@@ -157,7 +161,7 @@ export function meterTranscript(input: MeterInput): MeterOutput {
     if (!multiRepo) return input.repo;
     const derived =
       turn.cwdAtStart !== null && input.resolveRepo ? input.resolveRepo(turn.cwdAtStart) : null;
-    return derived ?? input.repo;
+    return derived ?? input.recordedRepo?.(turn.index) ?? input.repo;
   };
 
   const existingUsageAuth = authoritative(input.existingUsage).filter(
@@ -187,6 +191,17 @@ export function meterTranscript(input: MeterInput): MeterOutput {
     if (!existingIds.has(retire.id)) newUsage.push(retire);
   }
 
+  // This session's inbox items, and what superseded each retired one.
+  const sessionExceptions = input.existingExceptions.filter(
+    (e): e is AmbiguityEvent | ExceptionCorrectionEvent =>
+      (e.kind === "ambiguity" || e.kind === "correction") && e.session_id === sessionId,
+  );
+  const exceptionIds = new Set(sessionExceptions.map((e) => e.id));
+  const retiredBy = new Map(
+    sessionExceptions.flatMap((e): Array<[string, string]> => (e.supersedes !== null ? [[e.supersedes, e.id]] : [])),
+  );
+  const standing = new Set<string>();
+
   const emitted: TokenCounts = zeroTotals();
 
   for (const turn of transcript.turns) {
@@ -212,11 +227,15 @@ export function meterTranscript(input: MeterInput): MeterOutput {
         candidates: ambiguity.candidates,
         status: "open" as const,
       };
-      const amb = finalizeEvent("exceptions", ambBody) as AmbiguityEvent;
-      if (
-        !input.existingExceptions.some((e) => e.id === amb.id) &&
-        !newExceptions.some((e) => e.id === amb.id)
-      ) {
+      let amb = finalizeEvent("exceptions", ambBody) as AmbiguityEvent;
+      // The same question can come back after being retired: raise it again
+      // on top of its retirement, or the old id would hide it.
+      for (let by = retiredBy.get(amb.id); by !== undefined; by = retiredBy.get(amb.id)) {
+        amb = finalizeEvent("exceptions", { ...ambBody, supersedes: by }) as AmbiguityEvent;
+      }
+      standing.add(amb.id);
+      if (!exceptionIds.has(amb.id)) {
+        exceptionIds.add(amb.id);
         newExceptions.push(amb);
       }
     }
@@ -270,6 +289,25 @@ export function meterTranscript(input: MeterInput): MeterOutput {
       }
       if (!existingIds.has(event.id)) newUsage.push(event);
     }
+  }
+
+  // Items this run did not raise are no longer questions. Answered ones stay
+  // as they are: their resolution is an attribution input.
+  const answered = new Set(
+    input.existingExceptions.flatMap((e) => (e.kind === "resolution" ? [e.resolves] : [])),
+  );
+  for (const old of sessionExceptions) {
+    if (old.kind !== "ambiguity" || retiredBy.has(old.id) || standing.has(old.id) || answered.has(old.id)) continue;
+    newExceptions.push(
+      finalizeEvent("exceptions", {
+        ts: transcript.lastTs,
+        kind: "correction" as const,
+        schema_version: SCHEMA_VERSION,
+        supersedes: old.id,
+        session_id: sessionId,
+        detail: "no longer ambiguous when re-metered",
+      }) as ExceptionCorrectionEvent,
+    );
   }
 
   // Conservation self-check: what we emitted must equal what the source says.

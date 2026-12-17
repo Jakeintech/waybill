@@ -80,7 +80,7 @@ var STREAM_KINDS = {
   ledger: /* @__PURE__ */ new Set(["opened", "progress", "shipped", "correction", "pin"]),
   usage: /* @__PURE__ */ new Set(["usage", "correction"]),
   sessions: /* @__PURE__ */ new Set(["session", "correction"]),
-  exceptions: /* @__PURE__ */ new Set(["ambiguity", "resolution", "meter_discrepancy", "meter_gap"])
+  exceptions: /* @__PURE__ */ new Set(["ambiguity", "resolution", "meter_discrepancy", "meter_gap", "correction"])
 };
 function subagentSessionId(parentId, agentId) {
   return `${parentId}:agent-${agentId}`;
@@ -855,10 +855,10 @@ function isGitRepo(path) {
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { existsSync as existsSync5, readFileSync as readFileSync6, readdirSync as readdirSync2, statSync } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join6 } from "node:path";
+import { dirname, join as join6 } from "node:path";
 
 // src/attribution/resolver.ts
-var RULES_VERSION = "3";
+var RULES_VERSION = "4";
 function keyFromBranch(branch, pattern) {
   if (!branch) return null;
   const m = branch.match(new RegExp(pattern));
@@ -900,7 +900,7 @@ function resolveTurn(turn, ctx) {
     ambiguity = ambiguity ?? { rule: "pin", candidates: accounts };
   }
   const candidates = ctx.openEntries.filter(
-    (e) => e.tracker_key !== null && (ctx.repo === null || e.repo === null || e.repo === ctx.repo)
+    (e) => e.tracker_key !== null && (e.repo === null || e.repo === ctx.repo)
   );
   const keys = [...new Set(candidates.map((e) => e.tracker_key))].sort();
   if (keys.length === 1) {
@@ -1395,7 +1395,7 @@ function meterTranscript(input) {
   const repoForTurn = (turn) => {
     if (!multiRepo) return input.repo;
     const derived = turn.cwdAtStart !== null && input.resolveRepo ? input.resolveRepo(turn.cwdAtStart) : null;
-    return derived ?? input.repo;
+    return derived ?? input.recordedRepo?.(turn.index) ?? input.repo;
   };
   const existingUsageAuth = authoritative(input.existingUsage).filter(
     (u) => u.kind === "usage" && u.session_id === sessionId
@@ -1418,6 +1418,14 @@ function meterTranscript(input) {
     });
     if (!existingIds.has(retire.id)) newUsage.push(retire);
   }
+  const sessionExceptions = input.existingExceptions.filter(
+    (e) => (e.kind === "ambiguity" || e.kind === "correction") && e.session_id === sessionId
+  );
+  const exceptionIds = new Set(sessionExceptions.map((e) => e.id));
+  const retiredBy = new Map(
+    sessionExceptions.flatMap((e) => e.supersedes !== null ? [[e.supersedes, e.id]] : [])
+  );
+  const standing = /* @__PURE__ */ new Set();
   const emitted = zeroTotals();
   for (const turn of transcript.turns) {
     const turnRepo = repoForTurn(turn);
@@ -1436,8 +1444,13 @@ function meterTranscript(input) {
         candidates: ambiguity.candidates,
         status: "open"
       };
-      const amb = finalizeEvent("exceptions", ambBody);
-      if (!input.existingExceptions.some((e) => e.id === amb.id) && !newExceptions.some((e) => e.id === amb.id)) {
+      let amb = finalizeEvent("exceptions", ambBody);
+      for (let by = retiredBy.get(amb.id); by !== void 0; by = retiredBy.get(amb.id)) {
+        amb = finalizeEvent("exceptions", { ...ambBody, supersedes: by });
+      }
+      standing.add(amb.id);
+      if (!exceptionIds.has(amb.id)) {
+        exceptionIds.add(amb.id);
         newExceptions.push(amb);
       }
     }
@@ -1483,6 +1496,22 @@ function meterTranscript(input) {
       }
       if (!existingIds.has(event.id)) newUsage.push(event);
     }
+  }
+  const answered = new Set(
+    input.existingExceptions.flatMap((e) => e.kind === "resolution" ? [e.resolves] : [])
+  );
+  for (const old of sessionExceptions) {
+    if (old.kind !== "ambiguity" || retiredBy.has(old.id) || standing.has(old.id) || answered.has(old.id)) continue;
+    newExceptions.push(
+      finalizeEvent("exceptions", {
+        ts: transcript.lastTs,
+        kind: "correction",
+        schema_version: SCHEMA_VERSION,
+        supersedes: old.id,
+        session_id: sessionId,
+        detail: "no longer ambiguous when re-metered"
+      })
+    );
   }
   if (!totalsEqual(emitted, transcript.totals)) {
     const discBody = {
@@ -1561,6 +1590,33 @@ function sortRecord(record) {
   return out;
 }
 
+// src/meter/repo-memory.ts
+var RepoMemory = class {
+  /** session id → the last repo recorded for it. */
+  bySession = /* @__PURE__ */ new Map();
+  /** `session|turn` → the last repo recorded for that turn (rules v3+;
+   * earlier rules booked every turn to the session's first directory). */
+  byTurn = /* @__PURE__ */ new Map();
+  constructor(sessions, usage) {
+    this.learn(sessions, usage);
+  }
+  learn(sessions, usage) {
+    for (const s of sessions) {
+      if (s.kind === "session" && s.repo !== null) this.bySession.set(s.session_id, s.repo);
+    }
+    for (const u of usage) {
+      if (u.kind !== "usage" || u.repo === null || Number(u.attribution.rules_version) < 3) continue;
+      this.byTurn.set(`${u.session_id}|${u.turn.index}`, u.repo);
+    }
+  }
+  forTurn(sessionId, turnIndex) {
+    return this.byTurn.get(`${sessionId}|${turnIndex}`) ?? null;
+  }
+  forSession(sessionId) {
+    return this.bySession.get(sessionId) ?? null;
+  }
+};
+
 // src/meter/state.ts
 import { existsSync as existsSync4, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { join as join5 } from "node:path";
@@ -1623,6 +1679,11 @@ function repoFromCwd(cwd) {
   } catch {
     return null;
   }
+}
+function repoFromDir(cwd) {
+  let dir = cwd;
+  while (!existsSync5(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return repoFromCwd(dir);
 }
 function defaultProjectsDir() {
   return join6(homedir2(), ".claude", "projects");
@@ -1711,13 +1772,16 @@ function loadMeterContext(home) {
   const config = loadConfig(home);
   const ledgerEvents = readEvents(home, "ledger");
   const exceptions = readEvents(home, "exceptions");
+  const usage = readEvents(home, "usage");
+  const sessions = readEvents(home, "sessions");
   return {
     config,
     pricingDigest: sha256Hex(canonicalJson(config.pricing)),
     ledgerEvents,
-    usage: readEvents(home, "usage"),
-    sessions: readEvents(home, "sessions"),
+    usage,
+    sessions,
     exceptions,
+    repoMemory: new RepoMemory(sessions, usage),
     // Stable across a walk: metering appends ambiguities/gaps, never the
     // resolutions, pins, or open entries the fingerprint is built from.
     fingerprint: attributionFingerprint(ledgerEvents, exceptions, config)
@@ -1760,14 +1824,16 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
     }
   }
   const hadCheckpoint = sessionId !== null && Object.hasOwn(state.sessions, sessionId);
-  const repo = repoHint ?? repoFromCwd(probe.cwd);
   const existingUsage = shared?.usage ?? readEvents(home, "usage");
   const existingSessions = shared?.sessions ?? readEvents(home, "sessions");
+  const memory = shared?.repoMemory ?? new RepoMemory(existingSessions, existingUsage);
   const repoByCwd = /* @__PURE__ */ new Map();
   const resolveRepo = (cwd) => {
-    if (!repoByCwd.has(cwd)) repoByCwd.set(cwd, repoFromCwd(cwd));
+    if (!repoByCwd.has(cwd)) repoByCwd.set(cwd, repoFromDir(cwd));
     return repoByCwd.get(cwd) ?? null;
   };
+  const fromDir = probe.cwd !== null ? resolveRepo(probe.cwd) : null;
+  const repo = (probe.agentId !== null ? fromDir ?? repoHint : repoHint ?? fromDir) ?? (sessionId !== null ? memory.forSession(sessionId) : null);
   const out = meterTranscript({
     transcriptPath,
     raw,
@@ -1778,7 +1844,8 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
     existingSessions,
     existingExceptions,
     turnOverrides: sessionId !== null ? turnOverridesFor(sessionId, existingExceptions) : /* @__PURE__ */ new Map(),
-    resolveRepo
+    resolveRepo,
+    recordedRepo: (turnIndex) => sessionId !== null ? memory.forTurn(sessionId, turnIndex) : null
   });
   appendEvents(home, "usage", out.newUsage);
   appendEvents(home, "sessions", out.newSessions);
@@ -1787,6 +1854,7 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
     shared.usage.push(...out.newUsage);
     shared.sessions.push(...out.newSessions);
     shared.exceptions.push(...out.newExceptions);
+    memory.learn(out.newSessions, out.newUsage);
   }
   if (out.sessionId !== null) {
     const lastTurn = out.transcript.turns[out.transcript.turns.length - 1];
@@ -2041,7 +2109,7 @@ import { join as join8 } from "node:path";
 
 // src/core/references.ts
 import { existsSync as existsSync6 } from "node:fs";
-import { dirname, join as join7 } from "node:path";
+import { dirname as dirname2, join as join7 } from "node:path";
 import { fileURLToPath } from "node:url";
 function findReferenceFile(filename) {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
@@ -2049,11 +2117,11 @@ function findReferenceFile(filename) {
     const p = join7(pluginRoot, "references", filename);
     if (existsSync6(p)) return p;
   }
-  let dir = dirname(fileURLToPath(import.meta.url));
+  let dir = dirname2(fileURLToPath(import.meta.url));
   for (let i = 0; i < 8; i++) {
     const p = join7(dir, "references", filename);
     if (existsSync6(p)) return p;
-    const parent = dirname(dir);
+    const parent = dirname2(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -2237,7 +2305,7 @@ function spendData(usageEvents, exceptionEvents, ledgerEvents, config, window) {
   );
   const openSpend = [...accounts.values()].filter((a) => a.account.startsWith("story:") && !shippedKeys.has(a.account.slice(6))).map((a) => ({ account: a.account, tokens: a.tokens })).sort((a, b) => b.tokens - a.tokens || (a.account < b.account ? -1 : 1));
   const attributed = [...accounts.values()].filter((a) => a.account !== "unattributed" && a.min_confidence >= 0.6).reduce((n, a) => n + a.tokens, 0);
-  const openAmbiguities = countOpenAmbiguities(exceptionEvents);
+  const inboxOpen = countOpenAmbiguities(exceptionEvents);
   const unattributed = accounts.get("unattributed")?.tokens ?? 0;
   return {
     window,
@@ -2261,7 +2329,7 @@ function spendData(usageEvents, exceptionEvents, ledgerEvents, config, window) {
     open_spend: openSpend,
     attribution_health: {
       attributed_pct_conf_060: total > 0 ? Math.round(attributed / total * 1e3) / 10 : 0,
-      inbox_open: openAmbiguities
+      inbox_open: inboxOpen
     },
     pricing_version: config.pricing.version,
     pricing_coverage: {
@@ -2361,13 +2429,16 @@ function cacheData(usageEvents, config, window) {
     pricing_version: config.pricing.version
   };
 }
-function countOpenAmbiguities(exceptionEvents) {
+function openAmbiguities(exceptionEvents) {
   const resolved = new Set(
     exceptionEvents.filter((e) => e.kind === "resolution").map((e) => e.resolves)
   );
-  return exceptionEvents.filter(
+  return authoritative(exceptionEvents).filter(
     (e) => e.kind === "ambiguity" && !resolved.has(e.id)
-  ).length;
+  );
+}
+function countOpenAmbiguities(exceptionEvents) {
+  return openAmbiguities(exceptionEvents).length;
 }
 function reportData(ledgerEvents, usageEvents, exceptionEvents, config, window) {
   const views = effectiveShipped(ledgerEvents).filter((s) => inWindow2(s.shipped_ts, window));
@@ -4846,7 +4917,7 @@ function runStatus(home, args, json) {
 // src/gitlocal/window-commits.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
 import { existsSync as existsSync13 } from "node:fs";
-import { dirname as dirname2 } from "node:path";
+import { dirname as dirname3 } from "node:path";
 function commonGitDir(dir) {
   try {
     return execFileSync7("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
@@ -4860,7 +4931,7 @@ function commonGitDir(dir) {
 }
 function nearestExisting(dir) {
   let cur = dir;
-  while (!existsSync13(cur) && dirname2(cur) !== cur) cur = dirname2(cur);
+  while (!existsSync13(cur) && dirname3(cur) !== cur) cur = dirname3(cur);
   return cur;
 }
 function isMine(email, identity) {
@@ -5142,10 +5213,7 @@ function runQuery(home, args) {
       break;
     }
     case "inbox": {
-      const resolved = new Set(
-        exceptions.filter((e) => e.kind === "resolution").map((e) => e.resolves)
-      );
-      payload = exceptions.filter((e) => e.kind === "ambiguity" && !resolved.has(e.id));
+      payload = openAmbiguities(exceptions);
       break;
     }
     case "manifest": {
@@ -5258,6 +5326,13 @@ function runResolve(home, args, json) {
   if (alreadyResolved) {
     process.stderr.write(`waybill resolve: ${ambiguityId} is already resolved
 `);
+    return 1;
+  }
+  if (!authoritative(exceptions).some((e) => e.id === ambiguityId)) {
+    process.stderr.write(
+      `waybill resolve: ${ambiguityId} was retired by a later meter run and needs no answer; see the current items: waybill query inbox
+`
+    );
     return 1;
   }
   const ts = nowIso();
@@ -6196,7 +6271,7 @@ function runSyncPlan(home, args) {
 }
 
 // src/cli/main.ts
-var ENGINE_VERSION = true ? "2.3.0" : "dev";
+var ENGINE_VERSION = true ? "2.4.0" : "dev";
 var USAGE = `waybill \u2014 token accounting for AI-assisted work. Bring receipts.
 
 Usage: waybill <command> [options]

@@ -3,7 +3,7 @@ import { rootSessionId } from "../core/events.ts";
 import { isPlausibleTrackerKey } from "../core/keys.ts";
 import type { EvidenceKey, Turn } from "../meter/transcript.ts";
 
-export const RULES_VERSION = "3"; // v3: per-turn repo in multi-directory sessions (v2: key-plausibility gating)
+export const RULES_VERSION = "4"; // v4: an unknown repo matches no repo's entries (v3: per-turn repo in multi-directory sessions; v2: key-plausibility gating)
 
 export interface ResolverContext {
   sessionId: string;
@@ -100,9 +100,13 @@ export function resolveTurn(turn: Turn, ctx: ResolverContext): Resolution {
   }
 
   // Rule 2 — active_entry: exactly one open entry matching the turn's repo
-  // (per-turn in multi-directory sessions since rules v3).
+  // (per-turn in multi-directory sessions since rules v3). An entry with no
+  // repo is open to any turn. A turn with no repo is not open to every
+  // entry: not knowing where work happened is no evidence of what it was
+  // for (rules v4; before, such turns flooded the inbox, and a lone open
+  // entry silently collected them at 0.9).
   const candidates = ctx.openEntries.filter(
-    (e) => e.tracker_key !== null && (ctx.repo === null || e.repo === null || e.repo === ctx.repo),
+    (e) => e.tracker_key !== null && (e.repo === null || e.repo === ctx.repo),
   );
   const keys = [...new Set(candidates.map((e) => e.tracker_key as string))].sort();
   if (keys.length === 1) {
