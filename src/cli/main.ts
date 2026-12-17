@@ -46,7 +46,9 @@ Commands:
                 volume by cache tier, effective vs list cost, derived)
                 | report | forecast | story <KEY> | inbox
                 | standup ("what did I do" digest — default window: yesterday;
-                --date yesterday|today|YYYY-MM-DD or --days <n>, local-calendar)
+                --date yesterday|today|last-workday|YYYY-MM-DD or --days <n>,
+                local-calendar; work by repo plus your own commits, read from
+                local git, so it answers without tracker keys)
                 | untracked (salvage clustering: spend with no receipt behind it)
                 | manifest (open work, open spend, age; --now injectable)
                 [--from <date|iso>] [--to <date|iso>] [--audience self|internal|external]

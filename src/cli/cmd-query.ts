@@ -1,6 +1,8 @@
-import { loadConfig, type Audience, type Detail } from "../core/config.ts";
+import { loadConfig, loadIdentity, type Audience, type Detail } from "../core/config.ts";
 import type { ExceptionEvent, LedgerEntry, PinEntry, SessionEvent, UsageEvent } from "../core/events.ts";
-import { readEvents } from "../core/streams.ts";
+import { authoritative, readEvents } from "../core/streams.ts";
+import { inWindow } from "../core/time.ts";
+import { commitsInWindow } from "../gitlocal/window-commits.ts";
 import {
   cacheData,
   effectiveShipped,
@@ -186,7 +188,19 @@ export function runQuery(home: string, args: string[]): number {
         return 2;
       }
       const sessions = readEvents<SessionEvent>(home, "sessions");
-      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label);
+      const { from: wFrom, to: wTo } = resolved.window;
+      // Only directories this window's sessions ran in: the digest covers
+      // recorded work, it does not go looking through the disk for more.
+      const dirs = authoritative(sessions)
+        .filter((s) => s.kind === "session" && inWindow(s.last_ts, wFrom, null) && inWindow(s.first_ts, null, wTo))
+        .flatMap((s) => s.cwds ?? (s.cwd !== null ? [s.cwd] : []));
+      const identity = loadIdentity(home);
+      const commits = commitsInWindow(
+        dirs,
+        { emails: identity?.git_emails ?? [], githubLogin: identity?.github_login ?? null },
+        resolved.window,
+      );
+      payload = standupData(ledger, usage, sessions, exceptions, config, resolved.window, resolved.label, commits);
       break;
     }
     default:

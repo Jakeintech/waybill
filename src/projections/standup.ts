@@ -11,6 +11,7 @@ import type {
 import { rootSessionId } from "../core/events.ts";
 import { inWindow as isInWindow } from "../core/time.ts";
 import { authoritative } from "../core/streams.ts";
+import type { WindowCommit, WindowCommits } from "../gitlocal/window-commits.ts";
 import { countOpenAmbiguities, effectiveShipped, normalizeWindow, type Window } from "./queries.ts";
 
 /**
@@ -20,7 +21,16 @@ import { countOpenAmbiguities, effectiveShipped, normalizeWindow, type Window } 
  * event in the streams. The same projection serves daily standups (a
  * one-day window), Monday standups (Fri→Sun), and weekly digests (7 days):
  * the window is the only variable.
+ *
+ * `worked` is the part that never depends on attribution: which repo each
+ * turn ran in and which commits the user made are recorded facts, so a
+ * ledger with no tracker keys still gets a digest. Commits are read by the
+ * caller (the CLI edge) and passed in; the projection stays pure.
  */
+/** Commits listed per repo. The payload is read by a model: a busy month is
+ * thousands of subjects, and the count already says how many there were. */
+export const COMMIT_LOG_MAX = 25;
+
 export interface StandupData {
   window: { from: string; to: string; label: string | null };
   shipped: Array<{
@@ -46,6 +56,22 @@ export interface StandupData {
     last_ts: string;
     shipped_earlier: boolean;
   }>;
+  /** Everything the window touched, by repo: every metered turn (attributed
+   * or not, so tokens sum to `tokens.total`) joined with the user's own
+   * commits. A repo can appear on commits alone (tokens 0). `commit_count`
+   * is always the true count; `commit_log` holds the latest COMMIT_LOG_MAX
+   * of them, oldest first. */
+  worked: Array<{
+    repo: string | null;
+    tokens: number;
+    sessions: number;
+    turns: number;
+    commit_count: number;
+    commit_log: Array<{ sha: string; subject: string; ts: string }>;
+  }>;
+  /** Whether local git was read at all, and how many session directories
+   * are gone, so "no commits" is never confused with "could not look". */
+  commit_coverage: { read: boolean; dirs_missing: number };
   opened: Array<{
     tracker_key: string | null;
     title: string;
@@ -91,6 +117,7 @@ export function standupData(
   config: Config,
   window: Window,
   label: string | null = null,
+  commits: WindowCommits | null = null,
 ): StandupData {
   const usage = authoritative(usageEvents).filter(
     (u) => u.kind === "usage" && inWindow(u.ts, window) && totalTokens(u.tokens) > 0,
@@ -124,6 +151,17 @@ export function standupData(
   // Windowed spend per account, with per-account session counts and last
   // activity — computed here (not via spendData) because standup also needs
   // last_ts and the unpriced-model roll-up from the same pass.
+  const repoBySession = new Map<string, string | null>();
+  for (const s of authoritative(sessionEvents)) {
+    if (s.kind === "session") repoBySession.set(s.session_id, s.repo);
+  }
+  const byRepo = new Map<string | null, { tokens: number; sessions: Set<string>; turns: Set<string>; commits: WindowCommit[] }>();
+  const repoRow = (repo: string | null) => {
+    const row = byRepo.get(repo) ?? { tokens: 0, sessions: new Set<string>(), turns: new Set<string>(), commits: [] };
+    byRepo.set(repo, row);
+    return row;
+  };
+  const windowTurns = new Set<string>();
   const byAccount = new Map<string, { tokens: number; sessions: Set<string>; last_ts: string }>();
   const totals: TokenCounts = { input: 0, output: 0, cache_read: 0, cache_creation: 0 };
   let cost: number | null = null;
@@ -152,7 +190,32 @@ export function standupData(
     acc.sessions.add(rootSessionId(u.session_id)); // subagents count with their session
     if (u.ts > acc.last_ts) acc.last_ts = u.ts;
     byAccount.set(u.attribution.account, acc);
+    // A subagent whose own directory resolved to no repo did its work for
+    // the session that spawned it.
+    const root = rootSessionId(u.session_id);
+    const row = repoRow(u.repo ?? repoBySession.get(root) ?? null);
+    row.tokens += totalTokens(u.tokens);
+    row.sessions.add(root);
+    if (root === u.session_id) {
+      const turn = `${root}|${u.turn.index}`;
+      row.turns.add(turn);
+      windowTurns.add(turn);
+    }
   }
+  for (const c of commits?.commits ?? []) repoRow(c.repo).commits.push(c);
+  const worked = [...byRepo.entries()]
+    .map(([repo, r]) => ({
+      repo,
+      tokens: r.tokens,
+      sessions: r.sessions.size,
+      turns: r.turns.size,
+      commit_count: r.commits.length,
+      commit_log: r.commits.slice(-COMMIT_LOG_MAX).map(({ sha, subject, ts }) => ({ sha, subject, ts })),
+    }))
+    .sort(
+      (a, b) =>
+        b.tokens - a.tokens || b.commit_count - a.commit_count || ((a.repo ?? "") < (b.repo ?? "") ? -1 : 1),
+    );
 
   const allShippedKeys = new Set(
     effectiveShipped(ledgerEvents)
@@ -216,20 +279,19 @@ export function standupData(
       (window.to === null || inWindow(s.first_ts, { from: null, to: window.to }))
     );
   });
-  const repos: string[] = [];
+  const repos = [...byRepo.keys()].filter((r): r is string => r !== null);
   const branches: string[] = [];
-  let turns = 0;
   let rootCount = 0;
   for (const s of receipts) {
     if (s.repo !== null && !repos.includes(s.repo)) repos.push(s.repo);
-    for (const b of s.branches) if (!branches.includes(b)) branches.push(b);
+    // "HEAD" is what a detached checkout records: no branch, not a name.
+    for (const b of s.branches) if (b !== "HEAD" && !branches.includes(b)) branches.push(b);
     // Session and turn counts mean what the user did: subagent-transcript
     // receipts (composite ids) contribute repos/branches but neither a
     // session of their own nor phantom turns (they hold no user prompts).
-    if (rootSessionId(s.session_id) === s.session_id) {
-      rootCount += 1;
-      turns += s.turns;
-    }
+    // Turns come from the windowed usage above, not the receipt: a receipt
+    // counts the whole session, which may have started days earlier.
+    if (rootSessionId(s.session_id) === s.session_id) rootCount += 1;
   }
   repos.sort();
   branches.sort();
@@ -242,8 +304,10 @@ export function standupData(
     window: { from: window.from ?? "", to: window.to ?? "", label },
     shipped,
     progressed,
+    worked,
+    commit_coverage: { read: commits !== null, dirs_missing: commits?.dirs_missing ?? 0 },
     opened,
-    session_summary: { count: rootCount, repos, branches, turns },
+    session_summary: { count: rootCount, repos, branches, turns: windowTurns.size },
     tokens: {
       total,
       totals,
@@ -254,7 +318,10 @@ export function standupData(
     },
     waste,
     attention: {
-      inbox_open: countOpenAmbiguities(exceptionEvents),
+      // The window's own open items; the all-time backlog is `status`'s.
+      inbox_open: countOpenAmbiguities(
+        exceptionEvents.filter((e) => e.kind !== "ambiguity" || inWindow(e.ts, window)),
+      ),
       unattributed_tokens: unattributed,
       unattributed_pct: total > 0 ? Math.round((unattributed / total) * 1000) / 10 : 0,
     },
@@ -279,9 +346,23 @@ export interface StandupWindowArgs {
   to: string | null;
 }
 
+/** Local midnight of a YYYY-MM-DD. Round-trip checked: the Date constructor
+ * rolls impossible dates over (2026-02-30 → March 2), which would silently
+ * cover the wrong day. */
+function localDay(date: string, flag: string): Date {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const base = new Date(y, m - 1, d);
+  if (base.getFullYear() !== y || base.getMonth() !== m - 1 || base.getDate() !== d) {
+    throw new Error(`${flag} is not a real calendar date: ${date}`);
+  }
+  return base;
+}
+
 /**
  * Resolve the digest window. Precedence: explicit --from/--to, then --days,
- * then --date (default: yesterday). All day math is in the local calendar;
+ * then --date (default: yesterday). All day math is in the local calendar,
+ * date-only --from/--to included; `last-workday` runs from the previous
+ * Monday–Friday day through yesterday, so a Monday covers the weekend;
  * `now` is injectable (--now) so resolution stays testable and
  * deterministic.
  */
@@ -290,7 +371,12 @@ export function resolveStandupWindow(
   now: Date,
 ): { window: Window; label: string | null } {
   if (args.from !== null || args.to !== null) {
-    return { window: normalizeWindow(args.from, args.to), label: null };
+    const bound = (v: string | null, flag: string, edge: "from" | "to"): string | null =>
+      v !== null && /^\d{4}-\d{2}-\d{2}$/.test(v) ? localDayWindow(localDay(v, flag), 0)[edge] : v;
+    return {
+      window: normalizeWindow(bound(args.from, "--from", "from"), bound(args.to, "--to", "to")),
+      label: null,
+    };
   }
   if (args.days !== null) {
     if (!Number.isFinite(args.days) || args.days <= 0 || !Number.isInteger(args.days)) {
@@ -308,16 +394,17 @@ export function resolveStandupWindow(
     const w = localDayWindow(now, date === "yesterday" ? -1 : 0);
     return { window: w, label: date };
   }
+  if (date === "last-workday") {
+    let back = 1;
+    while ([0, 6].includes(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getDay())) back += 1;
+    return {
+      window: { from: localDayWindow(now, -back).from, to: localDayWindow(now, -1).to },
+      label: "since last workday",
+    };
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error(`--date must be yesterday, today, or YYYY-MM-DD (got: ${date})`);
+    throw new Error(`--date must be yesterday, today, last-workday, or YYYY-MM-DD (got: ${date})`);
   }
-  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
-  const base = new Date(y, m - 1, d);
-  // Round-trip check: the Date constructor rolls impossible dates over
-  // (2026-02-30 → March 2), which would silently label the wrong day.
-  if (base.getFullYear() !== y || base.getMonth() !== m - 1 || base.getDate() !== d) {
-    throw new Error(`--date is not a real calendar date: ${date}`);
-  }
-  const w = localDayWindow(base, 0);
+  const w = localDayWindow(localDay(date, "--date"), 0);
   return { window: w, label: date };
 }

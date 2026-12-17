@@ -319,10 +319,16 @@ Each must be answerable in one interaction from local projections:
   retroactively, attributed at rule-3/4 confidence.
 - FR-R4. **Standup digest**: `waybill query standup` answers "what did I
   do yesterday" from the ledger — shipped items (windowed on ship time),
-  metered work in progress, newly opened entries, session/token totals,
-  and attention items (open inbox, unattributed share), for any window
-  (`--date yesterday|today|YYYY-MM-DD`, `--days <n>`, or explicit
-  `--from`/`--to`; day math is local-calendar, injectable via `--now`).
+  metered work in progress, work by repo, newly opened entries,
+  session/token totals, and attention items (the window's open inbox,
+  unattributed share), for any window
+  (`--date yesterday|today|last-workday|YYYY-MM-DD`, `--days <n>`, or
+  explicit `--from`/`--to`; day math is local-calendar, injectable via
+  `--now`). Work by repo (`worked`) never depends on attribution: each
+  turn's recorded repo, joined with the user's own commits read from the
+  local git of the directories the window's sessions ran in.
+  `commit_coverage` says whether git was read and how many of those
+  directories are gone.
   The engine emits data; the `standup` skill renders the bullets. Facts
   only — an empty window says so rather than padding.
 - FR-R5. **The zero-token dashboard (v1.6)**: `waybill dashboard` injects
