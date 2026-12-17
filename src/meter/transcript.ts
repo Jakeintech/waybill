@@ -61,6 +61,8 @@ export interface ParsedTranscript {
   lastTs: string | null;
   turns: Turn[];
   evidence: EvidenceKey[];
+  /** Every response with usage in the file, `foreign` ones included. */
+  messageIds: string[];
   messageCount: number;
   totals: TokenCounts;
 }
@@ -210,6 +212,10 @@ export interface ParseOptions {
    * own transcript meters them. Null meters every line, under the first id
    * found. */
   owner?: string | null;
+  /** Responses another session already counts (MessageIndex): history a
+   * fork copied. They keep their place in the turn order and their evidence
+   * (the fork did inherit that context), but no tokens and no waste. */
+  foreign?: ReadonlySet<string>;
 }
 
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
@@ -260,6 +266,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
   const commandTallies = new Map<number, Map<string, number>>();
   const readTallies = new Map<number, Map<string, number>>();
   const overheadTurns = new Set<number>();
+  const messageIds = new Set<string>();
 
   const ensureTurn = (): Turn => {
     if (!currentTurn) {
@@ -328,6 +335,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
 
     if (line.type === "assistant" && line.message) {
       const msg = line.message;
+      const foreign = typeof msg.id === "string" && options.foreign?.has(msg.id) === true;
       for (const block of toolBlocks(msg.content)) {
         if (seenToolIds.has(block.id)) continue; // streamed duplicate line
         seenToolIds.add(block.id);
@@ -338,6 +346,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
             if (!isPlausibleTrackerKey(ev.key, options.projectKeys ?? [])) continue;
             evidence.push({ ...ev, turnIndex: tIdx });
           }
+          if (foreign) continue;
           const tally = commandTallies.get(tIdx) ?? new Map<string, number>();
           tally.set(block.command, (tally.get(block.command) ?? 0) + 1);
           commandTallies.set(tIdx, tally);
@@ -348,7 +357,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
             overheadTurns.add(tIdx);
           }
         }
-        if (block.name === "Read" && block.file_path !== null) {
+        if (block.name === "Read" && block.file_path !== null && !foreign) {
           const tally = readTallies.get(tIdx) ?? new Map<string, number>();
           tally.set(block.file_path, (tally.get(block.file_path) ?? 0) + 1);
           readTallies.set(tIdx, tally);
@@ -365,6 +374,8 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
       ) {
         continue;
       }
+      messageIds.add(msg.id);
+      if (foreign) continue;
       const model = typeof msg.model === "string" ? msg.model : "unknown";
       const ts = typeof line.timestamp === "string" ? line.timestamp : "";
       const prior = byMessage.get(msg.id);
@@ -449,6 +460,7 @@ export function parseTranscript(raw: string, options: ParseOptions): ParsedTrans
     lastTs,
     turns: nonEmptyTurns,
     evidence,
+    messageIds: [...messageIds],
     messageCount,
     totals,
   };

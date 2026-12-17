@@ -9,22 +9,24 @@ review time. Updates are picked up from the tracked branch when
 `anthropics/claude-plugins-community` repo is deprecated, and
 `claude-plugins-official` does not take submissions.)
 
-**Blocked until the publisher is Verified (checked in the portal on
-2026-12-17).** Validation of `main` gave 5 blocking findings and 25 refusals.
+**Waiting for Verified status.** Requested 2026-12-17 as Happenings LLC with
+303happenings.com, whose DNS record is in place (it has to stay there). The
+answer appears only under Submissions, Help and appeals.
+
+**Why it needs that (checked in the portal on 2026-12-17).** Validation of `main` gave 5 blocking findings and 25 refusals.
 Accounts that are not a Verified organization cannot ship command hooks,
 files in `bin/`, scripts, lockfiles, or a `package.json` with `scripts`.
 Waybill's meter is a hook and an engine, so this is not something to trim.
 `claude plugin validate` reports none of it.
 
-To get there:
+Next steps:
 
-1. Request Verified status under Submissions, Help and appeals. It needs a
-   paid plan, a domain proven with a DNS TXT record, and a legal name and
-   website that match it. A person at Anthropic decides.
-2. Submit a subfolder that holds only the shipped plugin (manifest, skills,
-   hooks, engine, icon, license, README). The portal scans every file it is
-   pointed at, and the tests, tooling and docs here raise most of the
-   refusals.
+1. Wait for the Verified decision. A person at Anthropic checks that the
+   legal name and website match the domain.
+2. Submit the `directory` branch, not `main`. Every release publishes the
+   shipped plugin there and nothing else (`scripts/package-plugin.sh`). The
+   portal scans every file it is pointed at, and the tests, tooling and docs
+   on `main` raise most of the refusals.
 3. Expect a name finding: "waybill" is close to the listed `waybill.ge`.
    Appeal it or pick a distinct listing name.
 

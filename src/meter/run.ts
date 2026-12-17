@@ -20,6 +20,7 @@ import { RULES_VERSION } from "../attribution/resolver.ts";
 import { acquireLock, releaseLock } from "./lock.ts";
 import { METER_LOGIC_VERSION, meterTranscript, selectOpenEntries } from "./meter.ts";
 import { parseTranscript, sessionIdFromPath, transcriptOwner } from "./transcript.ts";
+import { forkDepth, MessageIndex } from "./message-index.ts";
 import { RepoMemory } from "./repo-memory.ts";
 import { isCurrent, loadState, saveState } from "./state.ts";
 
@@ -212,6 +213,7 @@ export interface MeterContext {
   sessions: SessionEvent[];
   exceptions: ExceptionEvent[];
   repoMemory: RepoMemory;
+  messages: MessageIndex;
   fingerprint: string;
 }
 
@@ -229,6 +231,7 @@ export function loadMeterContext(home: string): MeterContext {
     sessions,
     exceptions,
     repoMemory: new RepoMemory(sessions, usage),
+    messages: new MessageIndex(home),
     // Stable across a walk: metering appends ambiguities/gaps, never the
     // resolutions, pins, or open entries the fingerprint is built from.
     fingerprint: attributionFingerprint(ledgerEvents, exceptions, config),
@@ -240,6 +243,9 @@ export function loadMeterContext(home: string): MeterContext {
  * idempotent by event id. Pass force=true to bypass the fast path outright.
  * `ctx` shares the home's stream reads across a walk — behavior is
  * identical with or without it.
+ *
+ * When this transcript changes what another one may count (a fork's original
+ * arriving after the fork), that one is metered again before returning.
  */
 export function meterFile(
   home: string,
@@ -282,10 +288,14 @@ export function meterFile(
     }
   };
 
+  const messages = shared?.messages ?? new MessageIndex(home);
+  const current = (sid: string): boolean =>
+    isCurrent(state, sid, fileBytes, pricingDigest, fingerprint) && messages.isSettled(sid);
+
   const owner = transcriptOwner(transcriptPath, raw);
   const probedId = probeSessionId(raw, owner);
   if (!force && probedId !== null) {
-    if (isCurrent(state, probedId, fileBytes, pricingDigest, fingerprint) || duplicateOf(probedId)) {
+    if (current(probedId) || duplicateOf(probedId)) {
       return { session_id: probedId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
     }
   }
@@ -300,7 +310,7 @@ export function meterFile(
       ? subagentSessionId(probe.sessionId, probe.agentId)
       : probe.sessionId;
   if (!force && sessionId !== null && sessionId !== probedId) {
-    if (isCurrent(state, sessionId, fileBytes, pricingDigest, fingerprint) || duplicateOf(sessionId)) {
+    if (current(sessionId) || duplicateOf(sessionId)) {
       return { session_id: sessionId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
     }
   }
@@ -326,6 +336,16 @@ export function meterFile(
     (probe.agentId !== null ? (fromDir ?? repoHint) : (repoHint ?? fromDir)) ??
     (sessionId !== null ? memory.forSession(sessionId) : null);
 
+  const held =
+    sessionId !== null
+      ? messages.hold(sessionId, {
+          path: transcriptPath,
+          firstTs: probe.firstTs ?? "",
+          forkDepth: probe.agentId !== null ? forkDepth(transcriptPath) : 0,
+          ids: probe.messageIds,
+        })
+      : null;
+
   const out = meterTranscript({
     transcriptPath,
     raw,
@@ -338,6 +358,7 @@ export function meterFile(
     turnOverrides: sessionId !== null ? turnOverridesFor(sessionId, existingExceptions) : new Map(),
     resolveRepo,
     recordedRepo: (turnIndex) => (sessionId !== null ? memory.forTurn(sessionId, turnIndex) : null),
+    ...(held && held.foreign.size > 0 ? { foreign: held.foreign } : {}),
   });
 
   appendEvents(home, "usage", out.newUsage);
@@ -365,6 +386,17 @@ export function meterFile(
       attribution_inputs: fingerprint,
     };
     saveState(home, state);
+    messages.save(out.sessionId);
+  }
+  // Each of these settles against the same holdings, so this ends once every
+  // transcript agrees with the index. One unreadable file must not fail this
+  // one: it stays unsettled, and the next walk takes it up.
+  for (const path of held?.unsettled ?? []) {
+    try {
+      meterFile(home, path, null, false, ctx);
+    } catch {
+      continue;
+    }
   }
 
   return {

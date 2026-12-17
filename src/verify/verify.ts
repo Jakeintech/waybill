@@ -26,6 +26,7 @@ export interface Finding {
     | "conservation"
     | "pre_registration"
     | "meter_gap"
+    | "shared_history"
     | "multi_repo";
   stream: StreamName | null;
   shard: string | null;
@@ -293,6 +294,36 @@ export function verifyHome(home: string): Finding[] {
           "waybill meter --all re-attributes it per turn",
       });
     }
+  }
+
+  // Shared history: a response is one API call, so two sessions whose turns
+  // open with the same one both count it. The meter settles this while the
+  // transcripts exist; what is left was counted before it could, and the
+  // transcripts are gone. Disclosed, because the totals are over by it.
+  const byFirstMessage = new Map<string, UsageEvent[]>();
+  for (const u of usage) {
+    if (u.kind !== "usage" || u.turn.first_message_id === "") continue;
+    const k = `${u.turn.first_message_id}|${u.model}`;
+    byFirstMessage.set(k, [...(byFirstMessage.get(k) ?? []), u]);
+  }
+  const shared = new Map<string, { turns: number; tokens: number; event: UsageEvent }>();
+  for (const events of byFirstMessage.values()) {
+    const ids = [...new Set(events.map((u) => u.session_id))].sort();
+    if (ids.length < 2) continue;
+    const sizes = events.map((u) => u.tokens.input + u.tokens.output + u.tokens.cache_read + u.tokens.cache_creation);
+    const row = shared.get(ids.join(", ")) ?? { turns: 0, tokens: 0, event: events[0]! };
+    row.turns += 1;
+    row.tokens += sizes.reduce((n, t) => n + t, 0) - Math.max(...sizes);
+    shared.set(ids.join(", "), row);
+  }
+  for (const [ids, { turns, tokens, event }] of [...shared].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    findings.push({
+      check: "shared_history", stream: "usage", shard: shardFor(event.ts), id: event.id,
+      severity: "warning",
+      message:
+        `sessions ${ids}: ${turns} turn(s) start with the same response, so up to ${tokens} tokens ` +
+        "are counted more than once; waybill meter --all settles it while the transcripts survive",
+    });
   }
 
   // Meter gaps (E-11): sessions whose transcripts were pruned or unreadable

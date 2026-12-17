@@ -124,6 +124,11 @@ analytics.
   recomputing to identical ids (skipped) and changed ones superseding. A
   full re-run from empty state reproduces the identical fact stream (given
   the same `rules_version` and inputs).
+- **FR-M3a — One response, one count.** Forked sessions and subagents hold
+  copies of their parent's responses under their own id. A message id counts
+  for exactly one session, chosen from the transcripts alone (never from
+  metering order); a session whose transcript is gone keeps what it already
+  counted. The index behind this is a rebuildable cache in `rollups/`.
 - **FR-M4 — Automatic trigger.** The SessionEnd hook queues the session and
   invokes the meter asynchronously (fire-and-forget; never blocks or fails
   the session). Any spend/report/forecast skill first runs a catch-up pass,
@@ -329,7 +334,9 @@ Each must be answerable in one interaction from local projections:
   local git of the directories the window's sessions ran in.
   `commit_coverage` says whether git was read and how many of those
   directories are gone.
-  The engine emits data; the `standup` skill renders the bullets. Facts
+  `next` is the other half: headings in the user's calendar, work started
+  since the window, and open entries. The engine emits data; the `standup`
+  skill renders Yesterday / Today / Blockers within fixed limits. Facts
   only — an empty window says so rather than padding.
 - FR-R5. **The zero-token dashboard (v1.6)**: `waybill dashboard` injects
   a JSON snapshot (30-day spend and coverage, weekly tokens, top

@@ -9,7 +9,7 @@ description: >
   Answers come from `waybill query cache` — deterministic volume by cache
   tier plus a derived effective-vs-list cost view, never estimates.
 metadata:
-  version: "2.4.1"
+  version: "2.5.0"
 ---
 
 # Cache

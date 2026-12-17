@@ -37,7 +37,10 @@ their own right: the walk and the queue path both discover them, and each
 meters under a composite session id (`<parent>:agent-<id>`) with its own
 checkpoint, receipt, and conservation check — a whole-session pin on the
 parent covers them, and user-facing session counts group them with their
-root session. Otherwise
+root session. Forks copy history, so `src/meter/message-index.ts` keeps which
+transcripts hold which responses and gives each response one owner; a
+transcript that changes an owner has the affected sessions re-metered in the
+same run. Otherwise
 `src/meter/transcript.ts` parses the transcript into turns (deduplicating
 streamed assistant lines by message id, folding inline sidechains, splitting
 cache-write tiers, extracting commit/PR evidence, tallying waste), and

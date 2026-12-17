@@ -20,8 +20,8 @@
 Waybill is a plugin that reads the session transcripts already on your
 machine and tells you where your tokens went and what they bought:
 
-- **"What did I do yesterday?"** A standup from your own commits, merged PRs
-  and sessions, repo by repo. No ticket keys needed.
+- **"Prep my standup."** Yesterday, Today and Blockers in a few short bullets,
+  from your own commits, pull requests and sessions. No ticket keys needed.
 - **"Why is my bill like this?"** Spend by repo, story, model and cache tier.
 - **"Was it worth it?"** A one-page case with a receipt behind every number,
   which the person reading it can re-check offline.
@@ -160,7 +160,7 @@ ledger unlocks the stronger claims (see tiers below).
 | Things merge | `sync` reconciles the ledger against your Jira issues and GitHub PRs (or Linear, GitLab, or plain local git) |
 | You wonder where it went | `spend` answers by story/epic/model/week, files the attribution inbox one tap at a time, and tracks budget pacing — one line at 80%/100%, never nagging |
 | You wonder what the bill is even made of | `cache` breaks it down by cache tier: the cache-read share, effective vs list cost (derived, labeled), write premiums netted out — "why is my bill like this", answered with receipts |
-| It's 9:58 and standup is at 10 | `standup` answers "what did I do yesterday" from your merged work, your own commits and the metered sessions, repo by repo. It works without ticket keys, reaches back over the weekend on a Monday, and does weekly digests too |
+| It's 9:58 and standup is at 10 | `standup` writes Yesterday, Today and Blockers, ready to paste, from your own commits, pull requests and metered sessions. It works without ticket keys, reaches back over the weekend on a Monday, and does weekly digests too |
 | Work shipped without a ticket | `salvage` clusters the untracked spend with its receipts (sessions, branches, PRs), proposes what each group plainly was, and turns your one-tap confirmations into reconstructed entries — facts tier, never forged estimates |
 | You just want to *look* | `waybill dashboard` writes a self-contained local page (spend, pacing, cache savings, open work, last 7 days) and opens it in your browser; the miner keeps it fresh — reading your own numbers costs **zero tokens** |
 | The sprint ends | `retro` runs the honest look back: estimates vs. actuals (over-range items named, not hidden), tokens-per-point by model, waste, rework, and what sat on the truck |

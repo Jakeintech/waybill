@@ -9,7 +9,7 @@ description: >
   Works zero-config from local git history; the Atlassian CLI (acli), the
   gh CLI, or the Atlassian MCP server bundled with this plugin upgrade it. Jira fetches prefer acli — scoped fields, small payloads.
 metadata:
-  version: "2.4.1"
+  version: "2.5.0"
 ---
 
 # Sync

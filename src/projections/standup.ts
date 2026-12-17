@@ -12,6 +12,7 @@ import { rootSessionId } from "../core/events.ts";
 import { inWindow as isInWindow } from "../core/time.ts";
 import { authoritative } from "../core/streams.ts";
 import type { WindowCommit, WindowCommits } from "../gitlocal/window-commits.ts";
+import { manifestData } from "./manifest.ts";
 import { countOpenAmbiguities, effectiveShipped, normalizeWindow, type Window } from "./queries.ts";
 
 /**
@@ -326,6 +327,73 @@ export function standupData(
       unattributed_pct: total > 0 ? Math.round((unattributed / total) * 1000) / 10 : 0,
     },
   };
+}
+
+/** The other half of a standup: what comes after the window. */
+export interface StandupNext {
+  /** Section headings in the user's calendar, so no renderer has to turn
+   * UTC instants back into days: "Wed Dec 17", and "Yesterday", "Since
+   * Friday", "Last 7 days" or the date itself. */
+  headings: { date: string; window: string };
+  /** Work recorded between the end of the window and now, by repo. Empty
+   * when the window runs up to now. */
+  started: StandupData["worked"];
+  /** Open ledger entries, the most recently active first. */
+  open: Array<{ tracker_key: string | null; title: string; last_activity: string | null; sitting: boolean }>;
+}
+
+/** From the end of `window` to `now`, or null when nothing lies between. */
+export function windowAfter(window: Window, now: Date): Window | null {
+  if (window.to === null || Date.parse(window.to) >= now.getTime()) return null;
+  return { from: new Date(Date.parse(window.to) + 1).toISOString(), to: now.toISOString() };
+}
+
+export function standupNext(
+  ledgerEvents: Array<LedgerEntry | PinEntry>,
+  usageEvents: UsageEvent[],
+  sessionEvents: SessionEvent[],
+  config: Config,
+  window: Window,
+  label: string | null,
+  now: Date,
+  commits: WindowCommits | null = null,
+): StandupNext {
+  const after = windowAfter(window, now);
+  return {
+    headings: { date: dayName(now), window: windowHeading(window, label, now) },
+    started: after
+      ? standupData(ledgerEvents, usageEvents, sessionEvents, [], config, after, null, commits).worked
+      : [],
+    open: manifestData(ledgerEvents, usageEvents, config, now.toISOString())
+      .open_items.map(({ tracker_key, title, last_activity, opened_ts, sitting }) => ({
+        row: { tracker_key, title, last_activity, sitting },
+        at: Date.parse(last_activity ?? opened_ts),
+      }))
+      .sort((a, b) => b.at - a.at)
+      .map(({ row }) => row),
+  };
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function dayName(d: Date): string {
+  return `${WEEKDAYS[d.getDay()]!.slice(0, 3)} ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+function windowHeading(window: Window, label: string | null, now: Date): string {
+  const days = /^last (\d+) day/.exec(label ?? "");
+  if (days) return days[1] === "1" ? "Today" : `Last ${days[1]} days`;
+  const from = window.from !== null ? dayName(new Date(window.from)) : null;
+  const to = window.to !== null ? dayName(new Date(window.to)) : null;
+  if (from === null) return to === null ? "All time" : `Up to ${to}`;
+  if (to === null) return `Since ${from}`;
+  if (from === to) {
+    if (from === dayName(now)) return "Today";
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return window.from === localDayWindow(yesterday, 0).from ? "Yesterday" : from;
+  }
+  return label === "since last workday" ? `Since ${WEEKDAYS[new Date(window.from!).getDay()]}` : `${from} to ${to}`;
 }
 
 /** Local-calendar day bounds for `base` shifted by `offsetDays`, as ISO

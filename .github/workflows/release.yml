@@ -129,3 +129,35 @@ jobs:
           fi
           [ "$drafts" -gt 0 ] && echo "::warning::$drafts release(s) staged as drafts — publish them from the Releases UI to finish"
           exit "$fails"
+
+  # The plugin directory tracks a branch and scans every file on it, so it
+  # gets one that holds only the shipped plugin, at the newest release.
+  directory:
+    name: Publish the packaged plugin
+    needs: reconcile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Package and push the directory branch
+        run: |
+          set -eu
+          entry="$(grep -Ev '^\s*(#|$)' .github/releases.txt | sort -V | tail -1)"
+          tag="${entry%% *}"
+          git checkout -q --detach "${entry##* }"
+          [ -f scripts/package-plugin.sh ] || { echo "$tag predates packaging"; exit 0; }
+          bash scripts/package-plugin.sh "$RUNNER_TEMP/plugin"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/directory > /dev/null; then
+            git switch -q -c directory origin/directory
+          else
+            git switch -q --orphan directory
+          fi
+          git rm -rfq --ignore-unmatch .
+          cp -R "$RUNNER_TEMP/plugin/." .
+          git add -A
+          if git diff --cached --quiet; then echo "already at $tag"; exit 0; fi
+          git commit -qm "waybill $tag"
+          git push -q origin directory
