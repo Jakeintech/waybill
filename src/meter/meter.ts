@@ -37,6 +37,8 @@ export interface MeterInput {
   /** The repo an earlier meter run recorded for a turn (RepoMemory), for
    * when its directory can no longer say. */
   recordedRepo?: (turnIndex: number) => string | null;
+  /** Responses that count for another session (MessageIndex). */
+  foreign?: ReadonlySet<string>;
 }
 
 export interface MeterOutput {
@@ -50,9 +52,10 @@ export interface MeterOutput {
 /** Bumped when metering/pricing derivation logic changes shape — stored per
  * session checkpoint so an engine upgrade re-meters stale sessions once
  * (content-addressed events make that a no-op where nothing changed).
+ * 5: a response copied into several transcripts counts once.
  * 4: forked transcripts meter as their own session; vanished turns retire.
  * 3: overhead tagging (v1.6). */
-export const METER_LOGIC_VERSION = "4";
+export const METER_LOGIC_VERSION = "5";
 
 export function priceTokens(
   config: Config,
@@ -106,6 +109,7 @@ export function meterTranscript(input: MeterInput): MeterOutput {
     branchKeyPattern: input.config.metering.branch_key_pattern,
     projectKeys: input.config.tracker.project_keys,
     owner: transcriptOwner(input.transcriptPath, input.raw),
+    ...(input.foreign ? { foreign: input.foreign } : {}),
   });
   // Subagent transcripts (E-02) meter under a composite session id: their
   // lines carry the parent's sessionId, and reusing it verbatim would

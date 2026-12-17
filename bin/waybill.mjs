@@ -461,6 +461,32 @@ function verifyHome(home) {
       });
     }
   }
+  const byFirstMessage = /* @__PURE__ */ new Map();
+  for (const u of usage) {
+    if (u.kind !== "usage" || u.turn.first_message_id === "") continue;
+    const k = `${u.turn.first_message_id}|${u.model}`;
+    byFirstMessage.set(k, [...byFirstMessage.get(k) ?? [], u]);
+  }
+  const shared = /* @__PURE__ */ new Map();
+  for (const events of byFirstMessage.values()) {
+    const ids = [...new Set(events.map((u) => u.session_id))].sort();
+    if (ids.length < 2) continue;
+    const sizes = events.map((u) => u.tokens.input + u.tokens.output + u.tokens.cache_read + u.tokens.cache_creation);
+    const row = shared.get(ids.join(", ")) ?? { turns: 0, tokens: 0, event: events[0] };
+    row.turns += 1;
+    row.tokens += sizes.reduce((n, t) => n + t, 0) - Math.max(...sizes);
+    shared.set(ids.join(", "), row);
+  }
+  for (const [ids, { turns, tokens, event }] of [...shared].sort(([a], [b]) => a < b ? -1 : 1)) {
+    findings.push({
+      check: "shared_history",
+      stream: "usage",
+      shard: shardFor(event.ts),
+      id: event.id,
+      severity: "warning",
+      message: `sessions ${ids}: ${turns} turn(s) start with the same response, so up to ${tokens} tokens are counted more than once; waybill meter --all settles it while the transcripts survive`
+    });
+  }
   const gaps = authoritative(byStream.get("exceptions") ?? []).filter(
     (e) => e.kind === "meter_gap"
   );
@@ -862,9 +888,9 @@ function isGitRepo(path) {
 
 // src/meter/run.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync6, readdirSync as readdirSync2, statSync } from "node:fs";
+import { existsSync as existsSync6, readFileSync as readFileSync7, readdirSync as readdirSync2, statSync } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname, join as join6 } from "node:path";
+import { dirname as dirname2, join as join7 } from "node:path";
 
 // src/attribution/resolver.ts
 var RULES_VERSION = "4";
@@ -1178,6 +1204,7 @@ function parseTranscript(raw, options) {
   const commandTallies = /* @__PURE__ */ new Map();
   const readTallies = /* @__PURE__ */ new Map();
   const overheadTurns = /* @__PURE__ */ new Set();
+  const messageIds = /* @__PURE__ */ new Set();
   const ensureTurn = () => {
     if (!currentTurn) {
       currentTurn = {
@@ -1240,6 +1267,7 @@ function parseTranscript(raw, options) {
     }
     if (line.type === "assistant" && line.message) {
       const msg = line.message;
+      const foreign = typeof msg.id === "string" && options.foreign?.has(msg.id) === true;
       for (const block of toolBlocks(msg.content)) {
         if (seenToolIds.has(block.id)) continue;
         seenToolIds.add(block.id);
@@ -1249,6 +1277,7 @@ function parseTranscript(raw, options) {
             if (!isPlausibleTrackerKey(ev.key, options.projectKeys ?? [])) continue;
             evidence.push({ ...ev, turnIndex: tIdx });
           }
+          if (foreign) continue;
           const tally = commandTallies.get(tIdx) ?? /* @__PURE__ */ new Map();
           tally.set(block.command, (tally.get(block.command) ?? 0) + 1);
           commandTallies.set(tIdx, tally);
@@ -1256,7 +1285,7 @@ function parseTranscript(raw, options) {
             overheadTurns.add(tIdx);
           }
         }
-        if (block.name === "Read" && block.file_path !== null) {
+        if (block.name === "Read" && block.file_path !== null && !foreign) {
           const tally = readTallies.get(tIdx) ?? /* @__PURE__ */ new Map();
           tally.set(block.file_path, (tally.get(block.file_path) ?? 0) + 1);
           readTallies.set(tIdx, tally);
@@ -1267,6 +1296,8 @@ function parseTranscript(raw, options) {
       if (probe.input === 0 && probe.output === 0 && probe.cache_read === 0 && probe.cache_creation === 0 && !byMessage.has(msg.id)) {
         continue;
       }
+      messageIds.add(msg.id);
+      if (foreign) continue;
       const model = typeof msg.model === "string" ? msg.model : "unknown";
       const ts = typeof line.timestamp === "string" ? line.timestamp : "";
       const prior = byMessage.get(msg.id);
@@ -1345,13 +1376,14 @@ function parseTranscript(raw, options) {
     lastTs,
     turns: nonEmptyTurns,
     evidence,
+    messageIds: [...messageIds],
     messageCount,
     totals
   };
 }
 
 // src/meter/meter.ts
-var METER_LOGIC_VERSION = "4";
+var METER_LOGIC_VERSION = "5";
 function priceTokens(config, model, tokens) {
   const version = config.pricing.version;
   const rates = resolveRate(config.pricing, model)?.rates;
@@ -1388,7 +1420,8 @@ function meterTranscript(input) {
   const transcript = parseTranscript(input.raw, {
     branchKeyPattern: input.config.metering.branch_key_pattern,
     projectKeys: input.config.tracker.project_keys,
-    owner: transcriptOwner(input.transcriptPath, input.raw)
+    owner: transcriptOwner(input.transcriptPath, input.raw),
+    ...input.foreign ? { foreign: input.foreign } : {}
   });
   const sessionId = transcript.sessionId !== null && transcript.agentId !== null ? subagentSessionId(transcript.sessionId, transcript.agentId) : transcript.sessionId;
   const newUsage = [];
@@ -1646,6 +1679,126 @@ function sortRecord(record) {
   return out;
 }
 
+// src/meter/message-index.ts
+import { appendFileSync as appendFileSync2, existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { dirname, join as join5 } from "node:path";
+function messageIndexPath(home) {
+  return join5(home, "rollups", "message-index.jsonl");
+}
+function forkDepth(transcriptPath) {
+  try {
+    const meta = JSON.parse(readFileSync5(transcriptPath.replace(/\.jsonl$/, ".meta.json"), "utf8"));
+    if (meta.isFork !== true) return 0;
+    return typeof meta.spawnDepth === "number" && meta.spawnDepth > 0 ? meta.spawnDepth : 1;
+  } catch {
+    return 0;
+  }
+}
+var MessageIndex = class {
+  path;
+  sessions = /* @__PURE__ */ new Map();
+  /** message id → the sessions holding it. Nearly always one. */
+  holders = /* @__PURE__ */ new Map();
+  /** Whether a transcript is on disk, asked once per run. */
+  onDisk = /* @__PURE__ */ new Map();
+  constructor(home) {
+    this.path = messageIndexPath(home);
+    if (!existsSync4(this.path)) return;
+    let lines = 0;
+    let torn = false;
+    for (const text of readFileSync5(this.path, "utf8").split("\n")) {
+      if (text === "") continue;
+      lines += 1;
+      try {
+        const l = JSON.parse(text);
+        this.set(l.s, { path: l.p, firstTs: l.t, forkDepth: l.f ?? 0, ids: l.ids, yielded: new Set(l.y ?? []) });
+      } catch {
+        torn = true;
+      }
+    }
+    if (torn || lines > 2 * this.sessions.size + 100) {
+      writeFileSync3(`${this.path}.tmp`, [...this.sessions.keys()].map((s) => this.line(s)).join(""), "utf8");
+      renameSync2(`${this.path}.tmp`, this.path);
+    }
+  }
+  set(session, entry) {
+    const ids = new Set(entry.ids);
+    for (const id of this.sessions.get(session)?.ids ?? []) {
+      if (ids.has(id)) continue;
+      const rest = this.holders.get(id).filter((s) => s !== session);
+      if (rest.length > 0) this.holders.set(id, rest);
+      else this.holders.delete(id);
+    }
+    for (const id of ids) {
+      const held = this.holders.get(id);
+      if (held === void 0) this.holders.set(id, [session]);
+      else if (!held.includes(session)) held.push(session);
+    }
+    this.sessions.set(session, entry);
+  }
+  line(session) {
+    const e = this.sessions.get(session);
+    const l = {
+      s: session,
+      p: e.path,
+      t: e.firstTs,
+      ...e.forkDepth > 0 ? { f: e.forkDepth } : {},
+      ids: e.ids,
+      ...e.yielded.size > 0 ? { y: [...e.yielded] } : {}
+    };
+    return JSON.stringify(l) + "\n";
+  }
+  exists(session) {
+    const { path } = this.sessions.get(session);
+    const known = this.onDisk.get(path) ?? existsSync4(path);
+    this.onDisk.set(path, known);
+    return known;
+  }
+  /** The session a response counts for. */
+  ownerOf(id) {
+    const held = this.holders.get(id) ?? [];
+    if (held.length < 2) return held[0] ?? null;
+    let best = null;
+    for (const s of held) {
+      if (!this.exists(s)) {
+        if (!this.sessions.get(s).yielded.has(id)) return s;
+        continue;
+      }
+      if (best === null || this.before(s, best)) best = s;
+    }
+    return best;
+  }
+  before(a, b) {
+    const [x, y] = [this.sessions.get(a), this.sessions.get(b)];
+    if (x.forkDepth !== y.forkDepth) return x.forkDepth < y.forkDepth;
+    if (x.firstTs !== y.firstTs) return x.firstTs < y.firstTs;
+    return a < b;
+  }
+  /** Does what this session last counted still match who owns what? */
+  isSettled(session) {
+    const e = this.sessions.get(session);
+    return e !== void 0 && e.ids.every((id) => this.ownerOf(id) !== session === e.yielded.has(id));
+  }
+  /** Record what a transcript holds. Returns the ids that count for another
+   * session, and the transcripts whose own count this changes. */
+  hold(session, holding) {
+    const touched = /* @__PURE__ */ new Set([...this.sessions.get(session)?.ids ?? [], ...holding.ids]);
+    const entry = { ...holding, yielded: /* @__PURE__ */ new Set() };
+    this.onDisk.set(holding.path, true);
+    this.set(session, entry);
+    for (const id of holding.ids) if (this.ownerOf(id) !== session) entry.yielded.add(id);
+    const others = /* @__PURE__ */ new Set();
+    for (const id of touched) for (const s of this.holders.get(id) ?? []) if (s !== session) others.add(s);
+    const unsettled = [...others].sort().filter((s) => this.exists(s) && !this.isSettled(s)).map((s) => this.sessions.get(s).path);
+    return { foreign: entry.yielded, unsettled };
+  }
+  /** Persist a session's holding, after its events are on disk. */
+  save(session) {
+    mkdirSync3(dirname(this.path), { recursive: true });
+    appendFileSync2(this.path, this.line(session), "utf8");
+  }
+};
+
 // src/meter/repo-memory.ts
 var RepoMemory = class {
   /** session id → the last repo recorded for it. */
@@ -1674,19 +1827,19 @@ var RepoMemory = class {
 };
 
 // src/meter/state.ts
-import { existsSync as existsSync4, readFileSync as readFileSync5, renameSync as renameSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
+import { existsSync as existsSync5, readFileSync as readFileSync6, renameSync as renameSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join6 } from "node:path";
 function statePath(home) {
-  return join5(home, "meter_state.json");
+  return join6(home, "meter_state.json");
 }
 function loadState(home) {
   const p = statePath(home);
-  if (!existsSync4(p)) {
+  if (!existsSync5(p)) {
     return { schema_version: 2, sessions: {} };
   }
   let raw;
   try {
-    raw = JSON.parse(readFileSync5(p, "utf8"));
+    raw = JSON.parse(readFileSync6(p, "utf8"));
   } catch {
     return { schema_version: 2, sessions: {} };
   }
@@ -1712,8 +1865,8 @@ function loadState(home) {
 }
 function saveState(home, state) {
   const p = statePath(home);
-  writeFileSync3(`${p}.tmp`, JSON.stringify(state, null, 2) + "\n", "utf8");
-  renameSync2(`${p}.tmp`, p);
+  writeFileSync4(`${p}.tmp`, JSON.stringify(state, null, 2) + "\n", "utf8");
+  renameSync3(`${p}.tmp`, p);
 }
 function isCurrent(state, sessionId, fileBytes, pricingDigest, attributionInputs) {
   const cp = Object.hasOwn(state.sessions, sessionId) ? state.sessions[sessionId] : void 0;
@@ -1723,7 +1876,7 @@ function isCurrent(state, sessionId, fileBytes, pricingDigest, attributionInputs
 
 // src/meter/run.ts
 function repoFromCwd(cwd) {
-  if (!cwd || !existsSync5(cwd)) return null;
+  if (!cwd || !existsSync6(cwd)) return null;
   try {
     const url = execFileSync3("git", ["-C", cwd, "remote", "get-url", "origin"], {
       encoding: "utf8",
@@ -1738,17 +1891,17 @@ function repoFromCwd(cwd) {
 }
 function repoFromDir(cwd) {
   let dir = cwd;
-  while (!existsSync5(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  while (!existsSync6(dir) && dirname2(dir) !== dir) dir = dirname2(dir);
   return repoFromCwd(dir);
 }
 function defaultProjectsDir() {
-  return join6(homedir2(), ".claude", "projects");
+  return join7(homedir2(), ".claude", "projects");
 }
 function listTranscripts(projectsDir) {
-  if (!existsSync5(projectsDir)) return [];
+  if (!existsSync6(projectsDir)) return [];
   const out = [];
   for (const proj of readdirSync2(projectsDir).sort()) {
-    const dir = join6(projectsDir, proj);
+    const dir = join7(projectsDir, proj);
     let entries;
     try {
       entries = readdirSync2(dir);
@@ -1757,24 +1910,24 @@ function listTranscripts(projectsDir) {
     }
     for (const f of entries.sort()) {
       if (f.endsWith(".jsonl")) {
-        out.push(join6(dir, f));
+        out.push(join7(dir, f));
         continue;
       }
-      out.push(...listSubagentTranscripts(join6(dir, f)));
+      out.push(...listSubagentTranscripts(join7(dir, f)));
     }
   }
   return out;
 }
 function listSubagentTranscripts(sessionDirOrTranscript) {
   const sessionDir = sessionDirOrTranscript.endsWith(".jsonl") ? sessionDirOrTranscript.slice(0, -".jsonl".length) : sessionDirOrTranscript;
-  const subagentsDir = join6(sessionDir, "subagents");
+  const subagentsDir = join7(sessionDir, "subagents");
   let entries;
   try {
     entries = readdirSync2(subagentsDir);
   } catch {
     return [];
   }
-  return entries.filter((f) => f.endsWith(".jsonl")).sort().map((f) => join6(subagentsDir, f));
+  return entries.filter((f) => f.endsWith(".jsonl")).sort().map((f) => join7(subagentsDir, f));
 }
 function attributionFingerprint(ledgerEvents, exceptionEvents, config) {
   const pins = authoritative(ledgerEvents).filter((e) => e.kind === "pin").map((p) => ({ id: p.id, session: p.session_id, account: p.account, range: p.range })).sort((a, b) => a.id < b.id ? -1 : 1);
@@ -1838,6 +1991,7 @@ function loadMeterContext(home) {
     sessions,
     exceptions,
     repoMemory: new RepoMemory(sessions, usage),
+    messages: new MessageIndex(home),
     // Stable across a walk: metering appends ambiguities/gaps, never the
     // resolutions, pins, or open entries the fingerprint is built from.
     fingerprint: attributionFingerprint(ledgerEvents, exceptions, config)
@@ -1848,7 +2002,7 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
   const config = shared?.config ?? loadConfig(home);
   const state = loadState(home);
   const fileBytes = statSync(transcriptPath).size;
-  const raw = readFileSync6(transcriptPath, "utf8");
+  const raw = readFileSync7(transcriptPath, "utf8");
   const pricingDigest = shared?.pricingDigest ?? sha256Hex(canonicalJson(config.pricing));
   const ledgerEvents = shared?.ledgerEvents ?? readEvents(home, "ledger");
   const existingExceptions = shared?.exceptions ?? readEvents(home, "exceptions");
@@ -1856,7 +2010,7 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
   const duplicateOf = (sid) => {
     const cp = Object.hasOwn(state.sessions, sid) ? state.sessions[sid] : void 0;
     if (!cp || cp.transcript_path === transcriptPath) return false;
-    if (!existsSync5(cp.transcript_path)) return false;
+    if (!existsSync6(cp.transcript_path)) return false;
     const named = (path) => sessionIdFromPath(path) === rootSessionId(sid);
     if (named(transcriptPath) !== named(cp.transcript_path)) return named(cp.transcript_path);
     try {
@@ -1865,10 +2019,12 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
       return false;
     }
   };
+  const messages = shared?.messages ?? new MessageIndex(home);
+  const current = (sid) => isCurrent(state, sid, fileBytes, pricingDigest, fingerprint) && messages.isSettled(sid);
   const owner = transcriptOwner(transcriptPath, raw);
   const probedId = probeSessionId(raw, owner);
   if (!force && probedId !== null) {
-    if (isCurrent(state, probedId, fileBytes, pricingDigest, fingerprint) || duplicateOf(probedId)) {
+    if (current(probedId) || duplicateOf(probedId)) {
       return { session_id: probedId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
     }
   }
@@ -1879,7 +2035,7 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
   });
   const sessionId = probe.sessionId !== null && probe.agentId !== null ? subagentSessionId(probe.sessionId, probe.agentId) : probe.sessionId;
   if (!force && sessionId !== null && sessionId !== probedId) {
-    if (isCurrent(state, sessionId, fileBytes, pricingDigest, fingerprint) || duplicateOf(sessionId)) {
+    if (current(sessionId) || duplicateOf(sessionId)) {
       return { session_id: sessionId, transcript_path: transcriptPath, skipped: true, remetered: false, usage: 0, sessions: 0, exceptions: 0 };
     }
   }
@@ -1894,6 +2050,12 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
   };
   const fromDir = probe.cwd !== null ? resolveRepo(probe.cwd) : null;
   const repo = (probe.agentId !== null ? fromDir ?? repoHint : repoHint ?? fromDir) ?? (sessionId !== null ? memory.forSession(sessionId) : null);
+  const held = sessionId !== null ? messages.hold(sessionId, {
+    path: transcriptPath,
+    firstTs: probe.firstTs ?? "",
+    forkDepth: probe.agentId !== null ? forkDepth(transcriptPath) : 0,
+    ids: probe.messageIds
+  }) : null;
   const out = meterTranscript({
     transcriptPath,
     raw,
@@ -1905,7 +2067,8 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
     existingExceptions,
     turnOverrides: sessionId !== null ? turnOverridesFor(sessionId, existingExceptions) : /* @__PURE__ */ new Map(),
     resolveRepo,
-    recordedRepo: (turnIndex) => sessionId !== null ? memory.forTurn(sessionId, turnIndex) : null
+    recordedRepo: (turnIndex) => sessionId !== null ? memory.forTurn(sessionId, turnIndex) : null,
+    ...held && held.foreign.size > 0 ? { foreign: held.foreign } : {}
   });
   appendEvents(home, "usage", out.newUsage);
   appendEvents(home, "sessions", out.newSessions);
@@ -1931,6 +2094,14 @@ function meterFile(home, transcriptPath, repoHint, force = false, ctx) {
       attribution_inputs: fingerprint
     };
     saveState(home, state);
+    messages.save(out.sessionId);
+  }
+  for (const path of held?.unsettled ?? []) {
+    try {
+      meterFile(home, path, null, false, ctx);
+    } catch {
+      continue;
+    }
   }
   return {
     session_id: out.sessionId,
@@ -2164,24 +2335,24 @@ exit 0
 
 // src/cli/cmd-dashboard.ts
 import { spawn } from "node:child_process";
-import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join8 } from "node:path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join9 } from "node:path";
 
 // src/core/references.ts
-import { existsSync as existsSync6 } from "node:fs";
-import { dirname as dirname2, join as join7 } from "node:path";
+import { existsSync as existsSync7 } from "node:fs";
+import { dirname as dirname3, join as join8 } from "node:path";
 import { fileURLToPath } from "node:url";
 function findReferenceFile(filename) {
   const pluginRoot = process.env["CLAUDE_PLUGIN_ROOT"];
   if (pluginRoot) {
-    const p = join7(pluginRoot, "references", filename);
-    if (existsSync6(p)) return p;
+    const p = join8(pluginRoot, "references", filename);
+    if (existsSync7(p)) return p;
   }
-  let dir = dirname2(fileURLToPath(import.meta.url));
+  let dir = dirname3(fileURLToPath(import.meta.url));
   for (let i = 0; i < 8; i++) {
-    const p = join7(dir, "references", filename);
-    if (existsSync6(p)) return p;
-    const parent = dirname2(dir);
+    const p = join8(dir, "references", filename);
+    if (existsSync7(p)) return p;
+    const parent = dirname3(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -2996,18 +3167,18 @@ function generateDashboard(home, nowIso2) {
     standup,
     manifest
   };
-  const template = readFileSync7(findReferenceFile("dashboard-template.html"), "utf8");
+  const template = readFileSync8(findReferenceFile("dashboard-template.html"), "utf8");
   const payload = JSON.stringify(data).replace(/</g, "\\u003c");
   const html = template.replace("__WAYBILL_DATA__", payload);
-  const dir = join8(home, "rollups");
-  mkdirSync3(dir, { recursive: true });
-  const out = join8(dir, "dashboard.html");
-  writeFileSync4(out, html, "utf8");
+  const dir = join9(home, "rollups");
+  mkdirSync4(dir, { recursive: true });
+  const out = join9(dir, "dashboard.html");
+  writeFileSync5(out, html, "utf8");
   return out;
 }
 function refreshDashboardIfPresent(home) {
   try {
-    if (existsSync7(join8(home, "rollups", "dashboard.html"))) {
+    if (existsSync8(join9(home, "rollups", "dashboard.html"))) {
       generateDashboard(home, (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z"));
     }
   } catch {
@@ -3060,17 +3231,17 @@ function runDashboard(home, args, json) {
 
 // src/cli/cmd-init.ts
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync9, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync9, mkdirSync as mkdirSync5, readFileSync as readFileSync10, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 
 // src/core/pricing-bundle.ts
-import { readFileSync as readFileSync8 } from "node:fs";
+import { readFileSync as readFileSync9 } from "node:fs";
 var cached = null;
 function loadPricingBundle() {
   if (cached) return cached;
   const path = findReferenceFile("anthropic-pricing.json");
-  cached = JSON.parse(readFileSync8(path, "utf8"));
+  cached = JSON.parse(readFileSync9(path, "utf8"));
   return cached;
 }
 function resolveBundledModel(bundle, nameOrAlias) {
@@ -3278,9 +3449,9 @@ function tryExec(cmd, args) {
 function checkRetention(claudeSettingsPath) {
   let days = null;
   const readDays = (path) => {
-    if (!existsSync8(path)) return null;
+    if (!existsSync9(path)) return null;
     try {
-      const settings = JSON.parse(readFileSync9(path, "utf8"));
+      const settings = JSON.parse(readFileSync10(path, "utf8"));
       return typeof settings["cleanupPeriodDays"] === "number" ? settings["cleanupPeriodDays"] : null;
     } catch {
       return null;
@@ -3333,7 +3504,7 @@ function buildIdentity() {
   };
 }
 function runInit(home, args, json) {
-  let claudeSettings = join9(homedir3(), ".claude", "settings.json");
+  let claudeSettings = join10(homedir3(), ".claude", "settings.json");
   let projectsDir = defaultProjectsDir();
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -3345,9 +3516,9 @@ function runInit(home, args, json) {
       return 2;
     }
   }
-  mkdirSync4(join9(home, "pending-sessions"), { recursive: true });
-  mkdirSync4(join9(home, "rollups"), { recursive: true });
-  const freshConfig = !existsSync8(join9(home, "config.json"));
+  mkdirSync5(join10(home, "pending-sessions"), { recursive: true });
+  mkdirSync5(join10(home, "rollups"), { recursive: true });
+  const freshConfig = !existsSync9(join10(home, "config.json"));
   const config = freshConfig ? defaultConfig() : loadConfig(home);
   const cwdRepo = repoFromCwd(process.cwd());
   if (cwdRepo && !config.git.repos.includes(cwdRepo)) config.git.repos.push(cwdRepo);
@@ -3361,11 +3532,11 @@ function runInit(home, args, json) {
   saveConfig(home, config);
   const identity = buildIdentity();
   saveIdentity(home, identity);
-  if (!existsSync8(join9(home, ".git"))) {
+  if (!existsSync9(join10(home, ".git"))) {
     git(home, ["init", "-b", "main"]);
   }
-  writeFileSync5(join9(home, ".gitignore"), "rollups/\npending-sessions/\nmeter_state.json\n", "utf8");
-  writeFileSync5(join9(home, ".gitattributes"), "streams/**/*.jsonl merge=union\n", "utf8");
+  writeFileSync6(join10(home, ".gitignore"), "rollups/\npending-sessions/\nmeter_state.json\n", "utf8");
+  writeFileSync6(join10(home, ".gitattributes"), "streams/**/*.jsonl merge=union\n", "utf8");
   try {
     git(home, ["add", "-A"]);
     git(home, ["commit", "-m", freshConfig ? "ledger: initialized" : "ledger: init refreshed"]);
@@ -3465,7 +3636,7 @@ function runInit(home, args, json) {
 }
 
 // src/cli/cmd-meter.ts
-import { readFileSync as readFileSync10 } from "node:fs";
+import { readFileSync as readFileSync11 } from "node:fs";
 
 // src/meter/otel.ts
 var TYPE_MAP = {
@@ -3715,7 +3886,7 @@ async function runMeter(home, args, json) {
     }
     try {
       const out = meterOtel({
-        raw: readFileSync10(otel, "utf8"),
+        raw: readFileSync11(otel, "utf8"),
         config: loadConfig(home),
         ledgerEvents: readEvents(home, "ledger"),
         existingUsage: readEvents(home, "usage"),
@@ -3798,12 +3969,12 @@ async function runMeter(home, args, json) {
 
 // src/cli/cmd-mine.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { existsSync as existsSync10, mkdirSync as mkdirSync6, readFileSync as readFileSync12, readdirSync as readdirSync3, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join11 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync7, readFileSync as readFileSync13, readdirSync as readdirSync3, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join12 } from "node:path";
 
 // src/cli/notice.ts
-import { existsSync as existsSync9, mkdirSync as mkdirSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join10 } from "node:path";
+import { existsSync as existsSync10, mkdirSync as mkdirSync6, readFileSync as readFileSync12, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join11 } from "node:path";
 
 // src/projections/pace.ts
 function periodWindow(period, grantedAt) {
@@ -3943,35 +4114,35 @@ function renderPace(p) {
 
 // src/cli/notice.ts
 function stateFile(home) {
-  return join10(home, "rollups", "pace-state.json");
+  return join11(home, "rollups", "pace-state.json");
 }
 function loadPaceState(home) {
   const p = stateFile(home);
-  if (!existsSync9(p)) return null;
+  if (!existsSync10(p)) return null;
   try {
-    return JSON.parse(readFileSync11(p, "utf8"));
+    return JSON.parse(readFileSync12(p, "utf8"));
   } catch {
     return null;
   }
 }
 function firstRunFile(home) {
-  return join10(home, "rollups", "first-run.json");
+  return join11(home, "rollups", "first-run.json");
 }
 function loadFirstRun(home) {
   const p = firstRunFile(home);
-  if (!existsSync9(p)) return {};
+  if (!existsSync10(p)) return {};
   try {
-    return JSON.parse(readFileSync11(p, "utf8"));
+    return JSON.parse(readFileSync12(p, "utf8"));
   } catch {
     return {};
   }
 }
 function saveFirstRun(home, state) {
-  mkdirSync5(join10(home, "rollups"), { recursive: true });
-  writeFileSync6(firstRunFile(home), JSON.stringify(state) + "\n", "utf8");
+  mkdirSync6(join11(home, "rollups"), { recursive: true });
+  writeFileSync7(firstRunFile(home), JSON.stringify(state) + "\n", "utf8");
 }
 function noticeFile(home) {
-  return join10(home, "rollups", "next-notice");
+  return join11(home, "rollups", "next-notice");
 }
 function computeNotice(home, nowIso2) {
   const config = loadConfig(home);
@@ -4007,8 +4178,8 @@ function computeNotice(home, nowIso2) {
         lines,
         // at most one notice block per session — never stack first-run lines on it
         mark: () => {
-          mkdirSync5(join10(home, "rollups"), { recursive: true });
-          writeFileSync6(
+          mkdirSync6(join11(home, "rollups"), { recursive: true });
+          writeFileSync7(
             stateFile(home),
             JSON.stringify({
               period: allocation.period,
@@ -4024,7 +4195,7 @@ function computeNotice(home, nowIso2) {
   if (level !== "normal") return { lines: [], mark: () => {
   } };
   const firstRun = loadFirstRun(home);
-  if (!existsSync9(configPath(home))) {
+  if (!existsSync10(configPath(home))) {
     if (firstRun.uninitialized_announced !== true) {
       return {
         lines: ['waybill: not initialized. Say "initialize my waybill ledger" \u2014 60s, no auth.'],
@@ -4050,19 +4221,19 @@ function computeNotice(home, nowIso2) {
 function queueNotice(home, nowIso2) {
   const { lines, mark } = computeNotice(home, nowIso2);
   if (lines.length === 0) return;
-  mkdirSync5(join10(home, "rollups"), { recursive: true });
+  mkdirSync6(join11(home, "rollups"), { recursive: true });
   const p = noticeFile(home);
   let pending = [];
-  if (existsSync9(p)) {
+  if (existsSync10(p)) {
     try {
-      pending = readFileSync11(p, "utf8").split("\n").filter((l) => l !== "");
+      pending = readFileSync12(p, "utf8").split("\n").filter((l) => l !== "");
     } catch {
       pending = [];
     }
   }
   const fresh = lines.filter((l) => !pending.includes(l));
   if (fresh.length === 0) return;
-  writeFileSync6(p, [...pending, ...fresh].join("\n") + "\n", "utf8");
+  writeFileSync7(p, [...pending, ...fresh].join("\n") + "\n", "utf8");
   mark();
 }
 
@@ -4122,8 +4293,8 @@ function runMine(home, args, json) {
     );
     return 0;
   }
-  const queueDir = join11(home, "pending-sessions");
-  mkdirSync6(queueDir, { recursive: true });
+  const queueDir = join12(home, "pending-sessions");
+  mkdirSync7(queueDir, { recursive: true });
   if (!acquireLock(home)) {
     process.stdout.write(
       json ? JSON.stringify({ locked: true, mined_new: 0, remetered: 0, gaps: 0, already_current: 0 }) + "\n" : "mined: 0 new (another metering process is running \u2014 queue intact)\n"
@@ -4138,22 +4309,22 @@ function runMine(home, args, json) {
     const ctx = loadMeterContext(home);
     const files = readdirSync3(queueDir).filter((f) => f.endsWith(".json")).sort();
     for (const f of files) {
-      const path = join11(queueDir, f);
+      const path = join12(queueDir, f);
       let capture;
       try {
-        capture = JSON.parse(readFileSync12(path, "utf8"));
+        capture = JSON.parse(readFileSync13(path, "utf8"));
       } catch {
         continue;
       }
       if (capture.mined === true || typeof capture.mined === "string") continue;
       const transcript = capture.transcript_path;
-      if (typeof transcript !== "string" || !existsSync10(transcript)) {
+      if (typeof transcript !== "string" || !existsSync11(transcript)) {
         if (typeof capture.session_id === "string") {
           recordGap(home, capture.session_id, gapTs(capture), "transcript_pruned");
         }
         gaps += 1;
         capture.mined = "gap";
-        writeFileSync7(path, JSON.stringify(capture) + "\n", "utf8");
+        writeFileSync8(path, JSON.stringify(capture) + "\n", "utf8");
         continue;
       }
       try {
@@ -4170,7 +4341,7 @@ function runMine(home, args, json) {
         capture["mined_session_id"] = results[0].session_id;
         capture["mined_usage_events"] = results.reduce((n, r) => n + r.usage, 0);
         capture["mined_subagent_transcripts"] = results.length - 1;
-        writeFileSync7(path, JSON.stringify(capture) + "\n", "utf8");
+        writeFileSync8(path, JSON.stringify(capture) + "\n", "utf8");
         for (const result of results) {
           if (result.skipped) alreadyCurrent += 1;
           else if (result.remetered) remetered += 1;
@@ -4224,7 +4395,7 @@ function runMine(home, args, json) {
 }
 
 // src/cli/cmd-export.ts
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 
 // src/report/redaction.ts
 var SESSION_KEYS = /* @__PURE__ */ new Set(["session_id", "transcript_path", "cwd", "sessions"]);
@@ -4336,12 +4507,12 @@ function rewrite(value, mapping) {
 }
 
 // src/cli/cmd-pack.ts
-import { copyFileSync, existsSync as existsSync11, mkdirSync as mkdirSync7, readFileSync as readFileSync13, readdirSync as readdirSync4, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join12 } from "node:path";
+import { copyFileSync, existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync14, readdirSync as readdirSync4, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join13 } from "node:path";
 function readRawLines(home, stream) {
   const out = [];
   for (const shard of listShards(home, stream)) {
-    for (const raw of readFileSync13(shardPath(home, stream, shard), "utf8").split("\n")) {
+    for (const raw of readFileSync14(shardPath(home, stream, shard), "utf8").split("\n")) {
       if (raw.trim() === "") continue;
       let parsed = null;
       try {
@@ -4356,12 +4527,12 @@ function readRawLines(home, stream) {
 }
 function engineBundlePath() {
   const argv1 = process.argv[1] ?? "";
-  if (argv1.endsWith("waybill.mjs") && existsSync11(argv1)) return argv1;
+  if (argv1.endsWith("waybill.mjs") && existsSync12(argv1)) return argv1;
   let dir = import.meta.dirname;
   for (let i = 0; i < 6; i++) {
-    const candidate = join12(dir, "bin", "waybill.mjs");
-    if (existsSync11(candidate)) return candidate;
-    dir = join12(dir, "..");
+    const candidate = join13(dir, "bin", "waybill.mjs");
+    if (existsSync12(candidate)) return candidate;
+    dir = join13(dir, "..");
   }
   return null;
 }
@@ -4382,7 +4553,7 @@ function buildPack(home, outDir, window, nowIso2) {
       error: `refusing to pack an unverified ledger: ${findings.length} finding(s) \u2014 run: waybill verify`
     };
   }
-  if (existsSync11(outDir) && readdirSync4(outDir).length > 0) {
+  if (existsSync12(outDir) && readdirSync4(outDir).length > 0) {
     return { result: empty, error: `output directory is not empty: ${outDir} \u2014 pass --out <dir>` };
   }
   const usageLines = readRawLines(home, "usage");
@@ -4418,12 +4589,12 @@ function buildPack(home, outDir, window, nowIso2) {
   ).size;
   const packUsage = keep.usage.map((l) => l.parsed).filter((u) => u !== null);
   const totalTokens5 = authoritative(packUsage).filter((u) => u.kind === "usage").reduce((n, u) => n + u.tokens.input + u.tokens.output + u.tokens.cache_read + u.tokens.cache_creation, 0);
-  mkdirSync7(outDir, { recursive: true });
+  mkdirSync8(outDir, { recursive: true });
   const files = {};
   const writePackFile = (rel, content) => {
-    const p = join12(outDir, rel);
-    mkdirSync7(join12(p, ".."), { recursive: true });
-    writeFileSync8(p, content, "utf8");
+    const p = join13(outDir, rel);
+    mkdirSync8(join13(p, ".."), { recursive: true });
+    writeFileSync9(p, content, "utf8");
     files[rel] = sha256Hex(content);
   };
   for (const stream of ["ledger", "usage", "sessions", "exceptions"]) {
@@ -4434,20 +4605,20 @@ function buildPack(home, outDir, window, nowIso2) {
       byShard.set(l.shard, bucket);
     }
     for (const [shard, lines] of [...byShard.entries()].sort()) {
-      writePackFile(join12("streams", stream, `${shard}.jsonl`), lines.join("\n") + "\n");
+      writePackFile(join13("streams", stream, `${shard}.jsonl`), lines.join("\n") + "\n");
     }
   }
   let configIncluded = false;
-  const configPath2 = join12(home, "config.json");
-  if (existsSync11(configPath2)) {
-    writePackFile("config.json", readFileSync13(configPath2, "utf8"));
+  const configPath2 = join13(home, "config.json");
+  if (existsSync12(configPath2)) {
+    writePackFile("config.json", readFileSync14(configPath2, "utf8"));
     configIncluded = true;
   }
   let engineIncluded = false;
   const engine = engineBundlePath();
   if (engine !== null) {
-    copyFileSync(engine, join12(outDir, "waybill.mjs"));
-    files["waybill.mjs"] = sha256Hex(readFileSync13(join12(outDir, "waybill.mjs"), "utf8"));
+    copyFileSync(engine, join13(outDir, "waybill.mjs"));
+    files["waybill.mjs"] = sha256Hex(readFileSync14(join13(outDir, "waybill.mjs"), "utf8"));
     engineIncluded = true;
   }
   const result = {
@@ -4465,8 +4636,8 @@ function buildPack(home, outDir, window, nowIso2) {
     config_included: configIncluded
   };
   writePackFile("README.md", packReadme(result, window, nowIso2));
-  writeFileSync8(
-    join12(outDir, "pack.json"),
+  writeFileSync9(
+    join13(outDir, "pack.json"),
     JSON.stringify(
       {
         kind: "waybill-verification-pack",
@@ -4626,7 +4797,7 @@ function runExport(home, args, json) {
       return 2;
     }
     const nowIso2 = now ?? (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
-    const outDir = out ?? join13(home, "rollups", "verification-pack");
+    const outDir = out ?? join14(home, "rollups", "verification-pack");
     const { result, error } = buildPack(home, outDir, window, nowIso2);
     if (error !== null) {
       process.stderr.write(`waybill export: ${error}
@@ -4742,9 +4913,9 @@ function runPace(home, args, json) {
 }
 
 // src/cli/cmd-status.ts
-import { existsSync as existsSync12, readFileSync as readFileSync14, readdirSync as readdirSync5, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync13, readFileSync as readFileSync15, readdirSync as readdirSync5, statSync as statSync2 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 import { execFileSync as execFileSync6 } from "node:child_process";
 function fmtInt2(n) {
   return n.toLocaleString("en-US");
@@ -4752,18 +4923,18 @@ function fmtInt2(n) {
 function runStatus(home, args, json) {
   const flags = parseFlags("status", args, { "--claude-settings": "value", "--fast": "boolean" });
   if (flags === null) return 2;
-  const claudeSettings = flags.values["--claude-settings"] ?? join14(homedir4(), ".claude", "settings.json");
+  const claudeSettings = flags.values["--claude-settings"] ?? join15(homedir4(), ".claude", "settings.json");
   const fast = flags.bools["--fast"] === true;
-  const initialized = existsSync12(join14(home, "config.json"));
+  const initialized = existsSync13(join15(home, "config.json"));
   const config = loadConfig(home);
   const retention = checkRetention(claudeSettings);
   let pendingUnmined = 0;
-  const queueDir = join14(home, "pending-sessions");
-  if (existsSync12(queueDir)) {
+  const queueDir = join15(home, "pending-sessions");
+  if (existsSync13(queueDir)) {
     for (const f of readdirSync5(queueDir)) {
       if (!f.endsWith(".json")) continue;
       try {
-        const capture = JSON.parse(readFileSync14(join14(queueDir, f), "utf8"));
+        const capture = JSON.parse(readFileSync15(join15(queueDir, f), "utf8"));
         if (capture.mined !== true && typeof capture.mined !== "string") pendingUnmined += 1;
       } catch {
         pendingUnmined += 1;
@@ -4847,8 +5018,8 @@ function runStatus(home, args, json) {
       behind = Number(m[2]);
     }
     try {
-      const gitDir = git2(["rev-parse", "--absolute-git-dir"]) ?? join14(home, ".git");
-      fetchedAt = statSync2(join14(gitDir, "FETCH_HEAD")).mtime.toISOString().replace(/\.\d{3}Z$/, "Z");
+      const gitDir = git2(["rev-parse", "--absolute-git-dir"]) ?? join15(home, ".git");
+      fetchedAt = statSync2(join15(gitDir, "FETCH_HEAD")).mtime.toISOString().replace(/\.\d{3}Z$/, "Z");
     } catch {
       fetchedAt = null;
     }
@@ -4976,8 +5147,8 @@ function runStatus(home, args, json) {
 
 // src/gitlocal/window-commits.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync13 } from "node:fs";
-import { dirname as dirname3 } from "node:path";
+import { existsSync as existsSync14 } from "node:fs";
+import { dirname as dirname4 } from "node:path";
 function commonGitDir(dir) {
   try {
     return execFileSync7("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
@@ -4991,7 +5162,7 @@ function commonGitDir(dir) {
 }
 function nearestExisting(dir) {
   let cur = dir;
-  while (!existsSync13(cur) && dirname3(cur) !== cur) cur = dirname3(cur);
+  while (!existsSync14(cur) && dirname4(cur) !== cur) cur = dirname4(cur);
   return cur;
 }
 function isMine(email, identity) {
@@ -5324,7 +5495,7 @@ function runQuery(home, args) {
 
 // src/cli/cmd-resolve.ts
 import { execFileSync as execFileSync8 } from "node:child_process";
-import { existsSync as existsSync14 } from "node:fs";
+import { existsSync as existsSync15 } from "node:fs";
 function nowIso() {
   return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -5450,7 +5621,7 @@ function runResolve(home, args, json) {
   }
   const checkpoint = loadState(home).sessions[ambiguity.session_id];
   const transcriptPath = checkpoint?.transcript_path ?? authoritative(readEvents(home, "sessions")).find((s) => s.kind === "session" && s.session_id === ambiguity.session_id)?.transcript_path ?? null;
-  if (transcriptPath && existsSync14(transcriptPath)) {
+  if (transcriptPath && existsSync15(transcriptPath)) {
     if (acquireLock(home)) {
       try {
         const result = meterFile(home, transcriptPath, null, true);
@@ -5487,7 +5658,7 @@ function runResolve(home, args, json) {
 
 // src/cli/cmd-sync-plan.ts
 import { execFileSync as execFileSync9 } from "node:child_process";
-import { readFileSync as readFileSync15 } from "node:fs";
+import { readFileSync as readFileSync16 } from "node:fs";
 
 // src/adapters/contract.ts
 function defaultContext(partial = {}) {
@@ -6236,7 +6407,7 @@ function runSyncPlan(home, args) {
   }
   const config = loadConfig(home);
   if (applyPath) {
-    const plan2 = JSON.parse(readFileSync15(applyPath, "utf8"));
+    const plan2 = JSON.parse(readFileSync16(applyPath, "utf8"));
     const bodies = [
       ...plan2.shipped,
       ...plan2.corrections.map((c) => c.body),
@@ -6290,7 +6461,7 @@ function runSyncPlan(home, args) {
 `);
       return 2;
     }
-    items = TRACKERS[tracker].normalizeItems(JSON.parse(readFileSync15(itemsPath, "utf8")), ctx);
+    items = TRACKERS[tracker].normalizeItems(JSON.parse(readFileSync16(itemsPath, "utf8")), ctx);
   }
   let changes = [];
   if (changesPath) {
@@ -6299,7 +6470,7 @@ function runSyncPlan(home, args) {
 `);
       return 2;
     }
-    changes = GIT_HOSTS[gitHost].normalizeChanges(JSON.parse(readFileSync15(changesPath, "utf8")), ctx);
+    changes = GIT_HOSTS[gitHost].normalizeChanges(JSON.parse(readFileSync16(changesPath, "utf8")), ctx);
   }
   if (localRepos.length > 0) {
     const sinceIso = since ?? config.last_sync ?? new Date(Date.parse(now) - 90 * 864e5).toISOString().slice(0, 19) + "Z";
